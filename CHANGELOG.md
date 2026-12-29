@@ -5,7 +5,7 @@ All notable changes to the `roms` package manager will be documented in this fil
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [v0.10.1-rc.1] - 2026-12-29
 ### Fixed
 - **Write .bat shims without UTF-8 BOM**: `lib/alternatives.ps1` — the v0.10.1-beta.3 change to UTF-8-with-BOM encoding broke every generated shim: cmd.exe cannot parse a `.bat` file that begins with a BOM, so the first line failed as `'@echo' is not recognized`. Shims are now written UTF-8 without BOM (`[System.Text.UTF8Encoding]::new($false)`), which preserves non-ASCII characters in paths (the original beta.3 goal) while remaining parseable by cmd.exe.
 
