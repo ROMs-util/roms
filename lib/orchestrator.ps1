@@ -171,15 +171,23 @@ function Invoke-RomsMultiInstall {
         # Any package committed before the failure is reversed, restoring system cleanliness.
         if ($successfullyInstalled.Count -gt 0) {
             Write-Log "Initiating global rollback for $($successfullyInstalled.Count) committed package(s)..." "WARN"
+            $rollbackFailures = 0
             foreach ($pkgToRollback in ($successfullyInstalled | Select-Object -Unique)) {
                 try {
-                    Invoke-RomsUninstall -Name $pkgToRollback
+                    Invoke-RomsUninstall -Name $pkgToRollback -ForceYes
                 } catch {
+                    $rollbackFailures++
                     Write-Log "Rollback failed for '${pkgToRollback}': $($_.Exception.Message)" "ERROR"
                 }
             }
+            if ($rollbackFailures -eq 0) {
+                Write-Log "System restored to pre-install state." "WARN"
+            } else {
+                Write-Log "System restore INCOMPLETE: $rollbackFailures of $($successfullyInstalled.Count) package(s) could not be rolled back. Check the errors above." "ERROR"
+            }
+        } else {
+            Write-Log "No packages were committed before the failure; nothing to roll back." "WARN"
         }
-        Write-Log "System restored to pre-install state." "WARN"
         throw
 
     } finally {
@@ -520,7 +528,7 @@ function Get-RomsRegistryPackage {
 # RETURNS: Exit code from engine process.
 # ---------------------------------------------
 function Invoke-RomsUninstall {
-    param([string]$Name)
+    param([string]$Name, [switch]$ForceYes)
 
     # 1. Identify packageId BEFORE engine deletes metadata
     $packageId = $null
@@ -542,7 +550,10 @@ function Invoke-RomsUninstall {
 
     # 3. Dynamic Flag Handshake (Honor User Intent)
     Write-Log "Calling engine (rmspkg) to uninstall: $Name" "INFO"
-    $exitCode = Invoke-EngineCommand -Command "uninstall" -Target $Name -Yes:$global:AutoConfirm -ShowVerbose:($global:VerboseLevel -ge 1)
+    # -ForceYes is passed only by the automatic rollback path, which runs unattended;
+    # a user-typed uninstall still confirms through the normal rule.
+    $confirmed = $global:AutoConfirm -or $ForceYes
+    $exitCode = Invoke-EngineCommand -Command "uninstall" -Target $Name -Yes:$confirmed -ShowVerbose:($global:VerboseLevel -ge 1)
 
     # 4. Auto-Pivot: Handle alternatives unregistration
     Unregister-Alternative -Name $Name -PackageId $packageId
