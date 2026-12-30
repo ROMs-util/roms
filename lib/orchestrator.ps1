@@ -99,9 +99,14 @@ function Invoke-RomsMultiInstall {
 
         # PHASE 2: Unified Acquisition (Download / Copy all packages to staging)
         $stagedFiles = @{}
+        $stagedHashes = @{}   # Verified sha256 of each package, by package id
         foreach ($pkgId in $requiredPackages) {
+            # Stage-Package sets this global only when the registry entry has a real sha256.
+            # Reset it first so a package WITHOUT one cannot pick up the previous package's hash.
+            $global:ROMs_STAGED_HASH = $null
             $stagedPath = Stage-Package -Identifier $pkgId -StagingDir $stagingDir
             $stagedFiles[$pkgId] = $stagedPath
+            $stagedHashes[$pkgId] = $global:ROMs_STAGED_HASH
             if (Test-Path $stagedPath) {
                 Write-Log "Staged artifact verified: $(Split-Path $stagedPath -Leaf)" "TRACE"
             }
@@ -112,6 +117,10 @@ function Invoke-RomsMultiInstall {
         foreach ($pkgId in $requiredPackages) {
             Write-Log "Processing: $pkgId" "INFO"
             $localPath = $stagedFiles[$pkgId]
+            # Hand THIS package's verified hash to the engine process (read by the engine's
+            # installer). $null removes the variable, so a package without a registry hash
+            # sends nothing.
+            $env:ROMS_STAGED_HASH = $stagedHashes[$pkgId]
 
             # Clean any leftover handshake from a previous iteration
             $handshakeFile = Join-Path $global:ROMs_TEMP "handshake.json"
@@ -143,6 +152,9 @@ function Invoke-RomsMultiInstall {
             }
         }
 
+        # The last package's hash must not stay in the environment once the install loop
+        # is done.
+        $env:ROMS_STAGED_HASH = $null
         Write-Log "Unified atomic installation of [$($Identifiers -join ', ')] complete." "SUCCESS"
 
     } catch {
