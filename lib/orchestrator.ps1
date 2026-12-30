@@ -413,6 +413,14 @@ function Stage-Package {
             $global:ROMs_STAGED_HASH = $actualHash
             Write-Log "Verified hash integrity: $($actualHash.Substring(0,8))..." "TRACE"
             Write-Log "Verified integrity for $($pkg.name) (Hash: $($actualHash.Substring(0,8))...)" "SUCCESS"
+        } else {
+            # Previously silent. $pkg.sha256 is "UNAVAILABLE" (the registry could not get
+            # a GitHub-reported digest for this asset), "SKIP", or missing - either way this
+            # package installs with NO integrity verification. The per-package hash reset in
+            # the install loop already keeps a missing hash here from leaking a PREVIOUS
+            # package's hash into THIS one's metadata - this adds the one piece that does
+            # not: telling anyone it happened.
+            Write-Log "No verifiable hash for $($pkg.name) (sha256: $($pkg.sha256)) - integrity NOT checked for this package." "WARN"
         }
     }
     return $stagedPath
