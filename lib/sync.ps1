@@ -75,6 +75,10 @@ function Update-Registry {
         # Process each channel defined in the source
         $channels = $s.channels.PSObject.Properties.Name
         foreach ($chanName in $channels) {
+            if ($chanName -notmatch '^[a-zA-Z0-9_\-]+$') {
+                Write-Log "Invalid channel name in source '$($s.name)': '$chanName'. Only alphanumeric characters, hyphens, and underscores are permitted. Skipping." "ERROR"
+                continue
+            }
             $chan = $s.channels.$chanName
             
             # SESSION ACTIVATION LOGIC

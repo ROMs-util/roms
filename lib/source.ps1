@@ -77,10 +77,14 @@ function Get-RomsActiveChannel {
     if (Test-Path $global:ROMs_SOURCES) {
         try {
             $registry = [System.IO.File]::ReadAllText($global:ROMs_SOURCES) | ConvertFrom-Json
-            if ($null -ne $registry.preferred_channel) {
+            if ($null -ne $registry.preferred_channel -and $registry.preferred_channel -match '^[a-zA-Z0-9_\-]+$') {
                 return $registry.preferred_channel
+            } elseif ($null -ne $registry.preferred_channel) {
+                Write-Log "Ignoring invalid preferred_channel value '$($registry.preferred_channel)' in '$($global:ROMs_SOURCES)' (must match ^[a-zA-Z0-9_\-]+$). Falling back to default channel." "WARN"
             }
-        } catch { }
+        } catch {
+            Write-Log "Could not read preferred channel from '$($global:ROMs_SOURCES)' (file may be corrupted): $_" "WARN"
+        }
     }
 
     return $global:ROMs_CHANNEL 
