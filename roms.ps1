@@ -62,7 +62,10 @@ if ($command -eq "install") {
             $pkgName = if ($subArgs[$i].Contains(":")) { $subArgs[$i].Split(":")[0] } else { $subArgs[$i] }
             
             $potentialFile = Get-ChildItem -File | 
-                Where-Object { $_.LastWriteTime -gt (Get-Date).AddSeconds(-20) } | 
+                                Where-Object {
+                    $_.LastWriteTime -gt (Get-Date).AddSeconds(-20) -and
+                    ($_.Name -split " ")[0] -match '^=?\d+(\.\d+)+(-[0-9A-Za-z][0-9A-Za-z.-]*)?(\+[0-9A-Za-z][0-9A-Za-z.-]*)?$|^=?\d+$'
+                } | 
                 Sort-Object LastWriteTime -Descending | Select-Object -First 1
 
             if ($null -ne $potentialFile) {
@@ -77,11 +80,25 @@ if ($command -eq "install") {
                 $global:Roms_MirrorLogs = $true
                 Write-Log "Redirection Detected. Mirroring logs to terminal for $pkgName..." "SUCCESS"
 
-                # SCHEDULE AGGRESSIVE CLEANUP: Wait for current PID and its children to exit.
-                $cleanupPath = $potentialFile.FullName
-                $safePath = $cleanupPath -replace "'", "''"
-                $cleanupScript = "while (Get-Process -Id $PID -ErrorAction SilentlyContinue) { Start-Sleep -Milliseconds 500 }; if (Test-Path '$safePath') { Remove-Item '$safePath' -Force }"
-                Start-Process powershell -WindowStyle Hidden -ArgumentList "-ExecutionPolicy Bypass", "-Command", $cleanupScript
+                # 3. Ask before scheduling the deletion. The name check above is strong but not proof,
+                # and a deleted file cannot be recovered. Mirroring is already on here, so Write-Log reaches
+                # the terminal even though stdout is redirected into the very file we are asking about.
+                $deleteOk = [bool]$global:AutoConfirm
+                if (-not $deleteOk) {
+                    Write-Log "Found '$($potentialFile.Name)' ($($potentialFile.Length) bytes) - it looks like the file CMD created for your '>' redirect. Delete it when this command finishes? Type y and press Enter to delete; anything else keeps it." "WARN"
+                    $resp = [Console]::In.ReadLine()
+                    $deleteOk = ($resp -and $resp.Trim().ToLower() -eq "y")
+                }
+
+                if ($deleteOk) {
+                    # SCHEDULE AGGRESSIVE CLEANUP: Wait for current PID and its children to exit.
+                    $cleanupPath = $potentialFile.FullName
+                    $safePath = $cleanupPath -replace "'", "''"
+                    $cleanupScript = "while (Get-Process -Id $PID -ErrorAction SilentlyContinue) { Start-Sleep -Milliseconds 500 }; if (Test-Path '$safePath') { Remove-Item '$safePath' -Force }"
+                    Start-Process powershell -WindowStyle Hidden -ArgumentList "-ExecutionPolicy Bypass", "-Command", $cleanupScript
+                } else {
+                    Write-Log "Leaving '$($potentialFile.Name)' in place." "INFO"
+                }
             }
         }
     }
