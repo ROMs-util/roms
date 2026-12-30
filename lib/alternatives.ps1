@@ -137,6 +137,20 @@ function Manage-Shim {
 }
 
 # ---------------------------------------------
+# PACKAGE NAME FROM PACKAGE ID (fallback only -- prefer passing the real name)
+# Splits "<name>-<version>[-prerelease][+build]" and returns <name>. The version needs at
+# least two dot-separated numeric parts (1.0, 1.0.0 and 1.0.0.0 all work).
+# Known limit: a prerelease that itself looks like a version ("pkg-1.0.0-1.2") is ambiguous
+# and returns "pkg-1.0.0". No regex can fix that -- which is why Register-Alternative takes
+# the real name as a parameter.
+# ---------------------------------------------
+function Get-RomsPackageNameFromId {
+    param([string]$PackageId)
+    if ($PackageId -match '^(.+)-(\d+(?:\.\d+)+)(?:[-+][0-9A-Za-z.+\-]+)?$') { return $Matches[1] }
+    return $PackageId
+}
+
+# ---------------------------------------------
 # ALTERNATIVE REGISTRATION
 # Registers a package's command into the alternatives system with priority.
 #
@@ -154,7 +168,12 @@ function Register-Alternative {
         [Parameter(Mandatory=$true)][string]$CommandName,
         [Parameter(Mandatory=$true)][string]$PackageId,
         [Parameter(Mandatory=$true)][string]$ExecutablePath,
-        [int]$Priority = 100
+        [int]$Priority = 100,
+        # Optional on purpose. A caller that already knows the real package name (the
+        # orchestrator, once updated) passes it and nothing is guessed. A caller that
+        # doesn't (e.g. tests/Test-Alternatives.ps1:174) keeps working: the name is then
+        # derived from PackageId by Get-RomsPackageNameFromId.
+        [string]$PackageName
     )
 
     if ($CommandName -notmatch '^[a-zA-Z0-9_\-]+$') {
@@ -163,6 +182,12 @@ function Register-Alternative {
     }
 
     Write-Log "Registering alternative for '$CommandName' from package '$PackageId'..." "INFO"
+
+    # Resolve the package name once, here: the explicit -PackageName when the caller gave
+    # one, otherwise derived from PackageId. The de-duplication below and the metadata
+    # update at the bottom of this function both use it. PowerShell variable names are
+    # case-insensitive, so the older $packageName further down is this same variable.
+    if (-not $PackageName) { $PackageName = Get-RomsPackageNameFromId $PackageId }
     
     # Robustness: Force absolute path resolution for the provider target
     if ($ExecutablePath -and -not [System.IO.Path]::IsPathRooted($ExecutablePath)) {
@@ -207,8 +232,8 @@ function Register-Alternative {
     Set-AlternativesData -Data $data
 
     # --- Update Metadata Registry (Artifact Tracking) ---
-    # Derive package name from PackageId (name-version)
-    $packageName = if ($PackageId -match '(.+)-[0-9.]+$') { $Matches[1] } else { $PackageId }
+    # The package name was resolved near the top of this function (explicit -PackageName, else
+    # Get-RomsPackageNameFromId). $packageName below is that same variable (names are case-insensitive).
     $metaFile = Join-Path $global:ROMs_METADATA "$packageName.json"
     if (Test-Path $metaFile) {
         try {
