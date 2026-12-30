@@ -125,32 +125,42 @@ if ($command -eq "install") {
     # ---------------------------------------------
 if (-not $command -or $command -eq "help") { Show-Help; exit 0 }
 
-# ---------------------------------------------
-# ENGINE INITIALIZATION
-# ---------------------------------------------
-if (-not (Test-RomsEngineIntegrity)) {
-    Initialize-RomsEngine
-    if (-not (Test-RomsEngineIntegrity)) {
-        Write-Error "[FATAL] Standalone Engine could not be initialized or is corrupted."
-        exit 1
-    }
-}
-$global:ResolvedEnginePath = Get-RomsEnginePath
-
-# Start Transaction for modifying commands
-if ($command -in @("select", "source", "install", "uninstall", "update")) {
-    $needsWrite = $false
-    if ($command -eq "source" -and $subArgs[0] -in @("on", "off")) { $needsWrite = $true }
-    elseif ($command -in @("select")) { $needsWrite = $true }
-
-#    if ($needsWrite -or $command -in @("install", "uninstall")) {
-    if ($needsWrite) {
-        Confirm-RomsElevation | Out-Null
-        Enter-RomsTransaction
-    }
-}
-
 try {
+    # ---------------------------------------------
+    # ENGINE INITIALIZATION
+    # ---------------------------------------------
+    if (-not (Test-RomsEngineIntegrity)) {
+        Initialize-RomsEngine
+        if (-not (Test-RomsEngineIntegrity)) {
+            Write-Error "[FATAL] Standalone Engine could not be initialized or is corrupted."
+            exit 1
+        }
+    }
+    $global:ResolvedEnginePath = Get-RomsEnginePath
+
+    # Start Transaction for modifying commands. select/source on|off alone need
+    # elevation (system-wide config); install/uninstall/update only need the lock
+    # (own-user state), taken WITHOUT elevation so installs stay UAC-free.
+    # Enter-RomsTransaction's return value is checked here -- a failed/busy
+    # acquisition throws the "busy" sentinel the catch below handles, instead of
+    # silently continuing as if the lock had been taken.
+    if ($command -in @("select", "source", "install", "uninstall", "update")) {
+        $needsWrite = $false
+        if ($command -eq "source" -and $subArgs[0] -in @("on", "off")) { $needsWrite = $true }
+        elseif ($command -in @("select")) { $needsWrite = $true }
+
+        if ($needsWrite) {
+            Confirm-RomsElevation | Out-Null
+        }
+
+        if ($needsWrite -or $command -in @("install", "uninstall", "update")) {
+            if (-not (Enter-RomsTransaction)) {
+                Write-Log "Another ROMs operation is already running. Try again once it finishes." "ERROR"
+                throw [System.Security.SecurityException]::new($global:ROMS_REASON_BUSY)
+            }
+        }
+    }
+
     switch ($command) {
         "list"      { List-Packages }
         "update"    { Update-Registry }
@@ -175,6 +185,15 @@ try {
             Write-Log "Unknown command: $command" "ERROR"
             Show-Help 
         }
+    }
+} catch {
+    if ($_.Exception -is [System.Security.SecurityException] -and $_.Exception.Message -eq $global:ROMS_REASON_BUSY) {
+        exit 3
+    } elseif ($_.Exception -is [System.Security.SecurityException]) {
+        exit 1
+    } else {
+        Write-Log "$($_.Exception.Message)" "ERROR"
+        exit 1
     }
 } finally {
     Exit-RomsTransaction
