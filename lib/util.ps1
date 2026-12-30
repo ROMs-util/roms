@@ -26,6 +26,22 @@ function Get-RomsFileHash {
 }
 
 # ---------------------------------------------
+# PATH CONTAINMENT
+# Throws (sentinel "containment") when -Path is not inside -Root; otherwise returns the full path.
+# Example: Assert-RomsWithinRoot -Path (Join-Path $dest $entry.FullName) -Root $dest
+# ---------------------------------------------
+function Assert-RomsWithinRoot {
+    param([Parameter(Mandatory=$true)][string]$Path, [Parameter(Mandatory=$true)][string]$Root)
+    $fullPath = [System.IO.Path]::GetFullPath($Path)
+    $fullRoot = [System.IO.Path]::GetFullPath($Root).TrimEnd('\') + '\'
+    if (-not $fullPath.StartsWith($fullRoot, [System.StringComparison]::OrdinalIgnoreCase)) {
+        Write-Log "Blocked unsafe path outside root: $Path" "ERROR"
+        throw [System.Security.SecurityException]::new($global:ROMS_REASON_CONTAINMENT)
+    }
+    return $fullPath
+}
+
+# ---------------------------------------------
 # FILE IO ()
 # Writes text content to a file using native .NET (prevents encoding corruption).
 # Creates parent directory automatically if it doesn't exist.
