@@ -111,8 +111,11 @@ function Manage-Shim {
         return
     }
 
-    # Step 5 — Reject batch shell metacharacters.
-    if ($ExecutablePath -match '[&|<>`;]') {
+    # Step 5 - Reject batch shell metacharacters. '%' is included because cmd.exe
+    # performs %VAR%/%N variable expansion even inside double-quoted strings, so
+    # quoting the path (Step 6) does not neutralize a literal '%' the way it does
+    # for spaces - a path containing one must be rejected rather than escaped.
+    if ($ExecutablePath -match '[&|<>`;%]') {
         Write-Log "ERROR: Executable path contains invalid characters: $ExecutablePath" "ERROR"
         return
     }
