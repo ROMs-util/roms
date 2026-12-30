@@ -30,11 +30,16 @@ function Invoke-RomsMultiInstall {
     $stagingDir = Join-Path $global:ROMs_TEMP "staging"
     if (Test-Path $stagingDir) {
         Write-Log "Purging existing staging directory: $stagingDir" "TRACE"
-        Get-ChildItem -Path $stagingDir -Recurse -File | ForEach-Object {
-            Write-Log "Deleting staged file: $($_.FullName)" "TRACE"
-            Remove-Item $_.FullName -Force
+        try {
+            Get-ChildItem -Path $stagingDir -Recurse -File | ForEach-Object {
+                Write-Log "Deleting staged file: $($_.FullName)" "TRACE"
+                Remove-Item $_.FullName -Force -ErrorAction Stop
+            }
+            Remove-Item $stagingDir -Recurse -Force -ErrorAction Stop | Out-Null
+        } catch {
+            Write-Log "Could not fully purge previous staging directory (a file may be locked): $_" "ERROR"
+            throw [System.Security.SecurityException]::new($global:ROMS_REASON_CONTAINMENT)
         }
-        Remove-Item $stagingDir -Recurse -Force | Out-Null
     }
     New-Item -ItemType Directory -Path $stagingDir -Force | Out-Null
     if (Test-Path $stagingDir) { Write-Log "Created staging directory: $stagingDir" "TRACE" }
