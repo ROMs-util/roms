@@ -210,9 +210,19 @@ function Register-Alternative {
     $entry = $data.$CommandName
     
     # 2. Update or Add provider (Robust logic with PSCustomObject)
-    $otherProviders = if ($entry.providers) { $entry.providers | Where-Object { $_.package -ne $PackageId } } else { @() }
+    # Dedupe by PACKAGE NAME, not the full versioned PackageId -- otherwise upgrading the same package
+    # (tool-1.0.0 -> tool-2.0.0) adds a second provider instead of replacing the first, and the stale
+    # version is never cleaned up. $PackageName was resolved at the top of this function. Entries
+    # written before this change have no stored "name", so a name is derived for those.
+    $otherProviders = if ($entry.providers) {
+        $entry.providers | Where-Object {
+            $existingName = if ($_.name) { $_.name } else { Get-RomsPackageNameFromId $_.package }
+            $existingName -ne $PackageName
+        }
+    } else { @() }
     $entry.providers = @($otherProviders) + @([PSCustomObject]@{
         package = $PackageId;
+        name = $PackageName;
         priority = $Priority;
         path = $ExecutablePath
     })
@@ -221,12 +231,22 @@ function Register-Alternative {
     if ($entry.mode -eq "auto") {
         # : Only pivot if strictly better or first provider
         $currentProvider = if ($entry.selected) { $entry.providers | Where-Object { $_.package -eq $entry.selected } | Select-Object -First 1 } else { $null }
-        
+
         if (-not $currentProvider -or $Priority -gt $currentProvider.priority) {
             Write-Log "Promoting '$PackageId' as active provider for '$CommandName' (Priority: $Priority)." "INFO"
             $entry.selected = $PackageId
             Manage-Shim -CommandName $CommandName -ExecutablePath $ExecutablePath
         }
+    } elseif ($entry.mode -eq "manual" -and $entry.selected -and -not ($entry.providers | Where-Object { $_.package -eq $entry.selected })) {
+        # $entry.selected no longer matches anything in $entry.providers. At this point in the
+        # function the only way that can happen is the dedup-by-name step above just removed the
+        # stale OLD version of THIS SAME package -- so what was just re-registered under $PackageId
+        # IS the new version of whatever the user manually pinned. Carry the pin forward to it,
+        # keeping mode "manual" (so a future, unrelated competing package still will NOT
+        # auto-promote over this one) instead of silently dropping to "auto".
+        Write-Log "Manually-selected version of '$CommandName' was replaced by this upgrade. Carrying the pin to '$PackageId'." "INFO"
+        $entry.selected = $PackageId
+        Manage-Shim -CommandName $CommandName -ExecutablePath $ExecutablePath
     }
 
     Set-AlternativesData -Data $data
