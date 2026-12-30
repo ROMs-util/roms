@@ -25,6 +25,17 @@ $global:ROMs_RECOVERY   = "https://api.github.com/repos/ROMs-util/rmspkg/release
 $global:ROMs_TEMP       = "$global:ROMs_ROOT\temp"
 $global:ROMs_LOCK       = "$global:ROMs_TEMP\roms.lock"
 
+# Sentinel reasons. The text a guard puts inside [System.Security.SecurityException].
+# Always use these names, never retype the string: a mistyped literal silently lands
+# in the wrong catch branch.
+$global:ROMS_REASON_BUSY                 = "busy"                  # a write command hit a lock held by another process (router exits 3)
+$global:ROMS_REASON_CONTAINMENT          = "containment"           # integrity or path-containment failure
+$global:ROMS_REASON_DEPENDENCY_CONFLICT  = "dependency_conflict"   # two packages need incompatible versions of one dependency
+$global:ROMS_REASON_INVALID_COMMAND_NAME = "invalid_command_name"  # a manifest command name fails the allowlist
+$global:ROMS_REASON_RESOLUTION_FAILED    = "resolution_failed"     # a package or version could not be resolved
+$global:ROMS_REASON_UNTRUSTED_INDEX      = "untrusted_index"       # a downloaded registry file failed signature verification
+$global:ROMS_REASON_UNTRUSTED_PACKAGE    = "untrusted_package"     # a downloaded package failed signature verification
+
 #  Multi-Version Architecture Detection
 $global:ROMs_ARCH = if ($PSVersionTable.PSVersion.Major -ge 6) {
     [System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString()
