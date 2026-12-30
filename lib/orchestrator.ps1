@@ -163,7 +163,9 @@ function Invoke-RomsMultiInstall {
         Write-Log "Unified atomic installation of [$($Identifiers -join ', ')] complete." "SUCCESS"
 
     } catch {
-        Write-Log "CRITICAL FAILURE during multi-install: $($_.Exception.Message)" "ERROR"
+        if ($_.Exception -isnot [System.Security.SecurityException]) {
+            Write-Log "CRITICAL FAILURE during multi-install: $($_.Exception.Message)" "ERROR"
+        }
 
         # PHASE 4: Transactional Rollback
         # Any package committed before the failure is reversed, restoring system cleanliness.
@@ -403,7 +405,8 @@ function Stage-Package {
             $actualSize = (Get-Item $stagedPath).Length
             if ($actualSize -ne $pkg.size) {
                 Remove-Item $stagedPath -Force
-                throw "Integrity check failed for '$name'. Size mismatch (Expected: $($pkg.size), Actual: $actualSize)."
+                Write-Log "Integrity check failed for '$name'. Size mismatch (Expected: $($pkg.size), Actual: $actualSize)." "ERROR"
+                throw [System.Security.SecurityException]::new($global:ROMS_REASON_CONTAINMENT)
             }
             Write-Log "Verified size integrity: $actualSize bytes" "TRACE"
         }
@@ -412,7 +415,8 @@ function Stage-Package {
             $actualHash = Get-RomsFileHash -FilePath $stagedPath
             if ($actualHash -ne $pkg.sha256.ToUpper()) {
                 Remove-Item $stagedPath -Force
-                throw "Integrity check failed for '$name'. Hash mismatch (Expected: $($pkg.sha256.ToUpper()), Actual: $actualHash)."
+                Write-Log "Integrity check failed for '$name'. Hash mismatch (Expected: $($pkg.sha256.ToUpper()), Actual: $actualHash)." "ERROR"
+                throw [System.Security.SecurityException]::new($global:ROMS_REASON_CONTAINMENT)
             }
             # Standard: Store hash in session for engine metadata registration
             $global:ROMs_STAGED_HASH = $actualHash
