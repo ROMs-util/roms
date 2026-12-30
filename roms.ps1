@@ -1,5 +1,6 @@
 # roms.ps1 - The ROMs-util Package Manager (Router)
 # Usage: roms <command> [args]
+#Requires -Version 7.0
 
 # ---------------------------------------------
 # BOOTSTRAP LIBRARY 
@@ -95,7 +96,7 @@ if ($command -eq "install") {
                     $cleanupPath = $potentialFile.FullName
                     $safePath = $cleanupPath -replace "'", "''"
                     $cleanupScript = "while (Get-Process -Id $PID -ErrorAction SilentlyContinue) { Start-Sleep -Milliseconds 500 }; if (Test-Path '$safePath') { Remove-Item '$safePath' -Force }"
-                    Start-Process powershell -WindowStyle Hidden -ArgumentList "-ExecutionPolicy Bypass", "-Command", $cleanupScript
+                    Start-Process pwsh -WindowStyle Hidden -ArgumentList "-ExecutionPolicy Bypass", "-Command", $cleanupScript
                 } else {
                     Write-Log "Leaving '$($potentialFile.Name)' in place." "INFO"
                 }

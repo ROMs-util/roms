@@ -18,7 +18,7 @@ function Invoke-EngineCommand {
     )
 
     # 1. Resolve Engine Entry Point
-    # Mandate: Use direct .ps1 execution via powershell.exe to bypass shell-association issues.
+    # Mandate: Use direct .ps1 execution via pwsh.exe to bypass shell-association issues.
     $engineEntry = $global:ResolvedEnginePath
     if (-not (Test-Path $engineEntry)) {
         throw "Standalone Engine entry point not found at '$engineEntry'."
@@ -38,10 +38,10 @@ function Invoke-EngineCommand {
     elseif ($global:VerboseLevel -eq 1 -or $ShowVerbose) { $finalArgs += "-v" }
 
     # 3. Simple & Clean Execution (Restores Native Colors and Spacing)
-    Write-Log "Executing engine: powershell.exe $($finalArgs -join ' ')" "TRACE"
+    Write-Log "Executing engine: pwsh.exe $($finalArgs -join ' ')" "TRACE"
     
-    # Use powershell.exe explicitly to ensure the script runs correctly.
-    $proc = Start-Process powershell.exe -ArgumentList $finalArgs -Wait -NoNewWindow -PassThru
+    # Use pwsh.exe explicitly to ensure the script runs correctly.
+    $proc = Start-Process pwsh.exe -ArgumentList $finalArgs -Wait -NoNewWindow -PassThru
     
     # Standard Handshake verification
     if ($proc.ExitCode -ne 0) {

@@ -120,7 +120,7 @@ function Manage-Shim {
     # Step 6 — Escape internal double-quotes by doubling.
     $safePath = $ExecutablePath -replace '"', '""'
     $batContent = if ($ExecutablePath.ToLower().EndsWith(".ps1")) {
-        "@echo off`r`npowershell -ExecutionPolicy Bypass -File `"$safePath`" %*"
+        "@echo off`r`npwsh -ExecutionPolicy Bypass -File `"$safePath`" %*"
     } else {
         "@echo off`r`n`"$safePath`" %*"
     }

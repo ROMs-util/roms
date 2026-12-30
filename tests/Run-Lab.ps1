@@ -23,7 +23,7 @@ function Report {
 function Invoke-Roms {
     param([string[]]$RomArgs)
     $argString = $RomArgs -join " "
-    $output = powershell -NoProfile -ExecutionPolicy Bypass -Command "& 'C:\roms\bin\roms.bat' $argString 2>&1"
+    $output = pwsh -NoProfile -ExecutionPolicy Bypass -Command "& 'C:\roms\bin\roms.bat' $argString 2>&1"
     $exitCode = $LASTEXITCODE
     return [PSCustomObject]@{
         Output   = $output

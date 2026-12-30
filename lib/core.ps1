@@ -281,7 +281,7 @@ function Confirm-RomsElevation {
             $encodedCmd = [Convert]::ToBase64String([System.Text.Encoding]::Unicode.GetBytes($relaunchCmd))
 
             $currentDir = (Get-Location).Path
-            Start-Process powershell -Verb RunAs -WorkingDirectory $currentDir -ArgumentList "-NoExit", "-ExecutionPolicy", "Bypass", "-EncodedCommand", $encodedCmd
+            Start-Process pwsh -Verb RunAs -WorkingDirectory $currentDir -ArgumentList "-NoExit", "-ExecutionPolicy", "Bypass", "-EncodedCommand", $encodedCmd
             exit 0 # Exit the non-elevated process
         } catch {
             Write-Log "Elevation failed or was cancelled by user: $($_.Exception.Message)" "ERROR"
