@@ -175,9 +175,12 @@ Write-Host "----- Register-Alternative: invalid command name -----"
 # ============================================================
 
 $beforeCount = @(Get-ChildItem $global:ROMs_BIN).Count
-Register-Alternative -CommandName "../escape" -PackageId "evil-1.0.0" -ExecutablePath $fakeExe
+$threw = $false
+try { Register-Alternative -CommandName "../escape" -PackageId "evil-1.0.0" -ExecutablePath $fakeExe }
+catch { $threw = $true }
 $afterCount = @(Get-ChildItem $global:ROMs_BIN).Count
 Assert-True "path traversal name rejected" ($beforeCount -eq $afterCount)
+Assert-True "invalid command name throws" $threw
 
 # ============================================================
 Write-Host "----- Select-RomsAlternative: auto reverts to highest priority -----"

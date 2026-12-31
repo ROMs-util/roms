@@ -181,7 +181,7 @@ function Register-Alternative {
 
     if ($CommandName -notmatch '^[a-zA-Z0-9_\-]+$') {
         Write-Log "Invalid command name: '$CommandName'. Only alphanumeric characters, hyphens, and underscores are permitted." "ERROR"
-        return
+        throw [System.Security.SecurityException]::new($global:ROMS_REASON_INVALID_COMMAND_NAME)
     }
 
     Write-Log "Registering alternative for '$CommandName' from package '$PackageId'..." "INFO"
