@@ -70,7 +70,10 @@ function Invoke-RomsMultiInstall {
                 $constraint = $parsed.Constraint
 
                 $pkg = Get-RomsRegistryPackage -Name $name -Constraint $constraint
-                if (!$pkg) { throw "Abort: Package '$name' (Constraint: '$constraint') not found in registry." }
+                if (!$pkg) {
+                    Write-Log "Package '$name' (Constraint: '$constraint') not found in registry." "ERROR"
+                    throw [System.Security.SecurityException]::new($global:ROMS_REASON_RESOLUTION_FAILED)
+                }
 
                 Write-Log "Resolved '$name' to v$($pkg.version) from registry." "DEBUG"
 
@@ -399,11 +402,17 @@ function Stage-Package {
         $constraint = if ($parts.Count -gt 1) { $parts[1] } else { "*" }
         
         $pkg = Get-RomsRegistryPackage -Name $name -Constraint $constraint
-        if (!$pkg) { throw "Dependency '$name' (Constraint: $constraint) is missing from registry index." }
+        if (!$pkg) {
+            Write-Log "Dependency '$name' (Constraint: $constraint) is missing from registry index." "ERROR"
+            throw [System.Security.SecurityException]::new($global:ROMS_REASON_RESOLUTION_FAILED)
+        }
 
         # Variable Injection ( Resolution)
         $resolvedUrl = Get-RomsResolvedUrl -Template $pkg.downloadUrl -Package $pkg
-        if (!$resolvedUrl) { throw "Download URL could not be resolved for '$name'." }
+        if (!$resolvedUrl) {
+            Write-Log "Download URL could not be resolved for '$name'." "ERROR"
+            throw [System.Security.SecurityException]::new($global:ROMS_REASON_RESOLUTION_FAILED)
+        }
 
         $stagedPath = Join-Path $StagingDir "$($pkg.name).rms"
         
@@ -413,7 +422,10 @@ function Stage-Package {
             Invoke-RestMethod -Uri $resolvedUrl -OutFile $stagedPath
             if (Test-Path $stagedPath) { Write-Log "Downloaded artifact to staging: $(Split-Path $stagedPath -Leaf)" "TRACE" }
         } else {
-            if (!(Test-Path $resolvedUrl)) { throw "Resolved download path for '$name' is invalid: $resolvedUrl" }
+            if (!(Test-Path $resolvedUrl)) {
+                Write-Log "Resolved download path for '$name' is invalid: $resolvedUrl" "ERROR"
+                throw [System.Security.SecurityException]::new($global:ROMS_REASON_RESOLUTION_FAILED)
+            }
             Copy-Item -Path $resolvedUrl -Destination $stagedPath -Force
             if (Test-Path $stagedPath) { Write-Log "Copied artifact to staging: $(Split-Path $stagedPath -Leaf)" "TRACE" }
         }

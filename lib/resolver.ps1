@@ -76,7 +76,7 @@ function Get-RomsDependencyList {
         if ($ResolutionStack -contains $depName) {
             $path = ($ResolutionStack + $depName) -join " -> "
             Write-Log "CIRCULAR DEPENDENCY DETECTED: $path" "ERROR"
-            throw "Abort: Circular dependency chain found."
+            throw [System.Security.SecurityException]::new($global:ROMS_REASON_RESOLUTION_FAILED)
         }
 
         # 5. Skip if already collected for this run
@@ -105,7 +105,10 @@ function Get-RomsDependencyList {
 
         # 6. Find best satisfying version in registry
         $pkg = Get-RomsRegistryPackage -Name $depName -Constraint $constraint
-        if (!$pkg) { throw "Dependency '$depName' (Constraint: $constraint) not found in registry." }
+        if (!$pkg) {
+            Write-Log "Dependency '$depName' (Constraint: $constraint) not found in registry." "ERROR"
+            throw [System.Security.SecurityException]::new($global:ROMS_REASON_RESOLUTION_FAILED)
+        }
 
         Write-Log "Found satisfying package: $($pkg.name) v$($pkg.version)" "TRACE"
 
