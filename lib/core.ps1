@@ -36,12 +36,14 @@ $global:ROMS_REASON_RESOLUTION_FAILED    = "resolution_failed"     # a package o
 $global:ROMS_REASON_UNTRUSTED_INDEX      = "untrusted_index"       # a downloaded registry file failed signature verification
 $global:ROMS_REASON_UNTRUSTED_PACKAGE    = "untrusted_package"     # a downloaded package failed signature verification
 
-#  Multi-Version Architecture Detection
-$global:ROMs_ARCH = if ($PSVersionTable.PSVersion.Major -ge 6) {
-    [System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString()
-} else {
-    $env:PROCESSOR_ARCHITECTURE
-}
+# Architecture Detection. RuntimeInformation.OSArchitecture works correctly on
+# PowerShell 5.1 too (a .NET Framework 4.7.1+ API, not version-gated) and
+# always returns a consistent "X64"/"X86"/"Arm64" form -- discovery.ps1 already
+# proves this by using it unconditionally. The old PS5.1 branch used
+# $env:PROCESSOR_ARCHITECTURE instead, which returns "AMD64" on 64-bit
+# Windows and never matched a registry package tagged "architecture": "x64",
+# so installs silently filtered out every x64 package on the default shell.
+$global:ROMs_ARCH = [System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString()
 
 # Enforce TLS 1.2 and TLS 1.3 (with fallback for legacy environments)
 try {
