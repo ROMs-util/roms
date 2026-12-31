@@ -555,7 +555,7 @@ function Get-RomsRegistryPackage {
 # 3. Engine deletes actual files and removes metadata.
 # 4. Unregister any alternatives shims registered for this package.
 #
-# RETURNS: Exit code from engine process.
+# RETURNS: Nothing. Throws if the engine fails; returns early, without unregistering, if the user cancelled.
 # ---------------------------------------------
 function Invoke-RomsUninstall {
     param([string]$Name, [switch]$ForceYes)
@@ -583,8 +583,15 @@ function Invoke-RomsUninstall {
     # -ForceYes is passed only by the automatic rollback path, which runs unattended;
     # a user-typed uninstall still confirms through the normal rule.
     $confirmed = $global:AutoConfirm -or $ForceYes
-    $exitCode = Invoke-EngineCommand -Command "uninstall" -Target $Name -Yes:$confirmed -ShowVerbose:($global:VerboseLevel -ge 1)
+    $exitCode = Invoke-EngineCommand -Command "uninstall" -Target $Name -Yes:$confirmed -ShowVerbose:($global:VerboseLevel -ge 1) -AllowCancel
 
-    # 4. Auto-Pivot: Handle alternatives unregistration
+    # 4. Auto-Pivot: Handle alternatives unregistration -- but not if the user cancelled.
+    # Exit code 2 = the user declined the engine's "are you sure?" prompt; the files are
+    # untouched, so unregistering now would leave alternatives.json and the shim out of
+    # sync with what is really installed.
+    if ($exitCode -eq 2) {
+        Write-Log "Uninstall of '$Name' was cancelled; leaving its registration in place." "INFO"
+        return
+    }
     Unregister-Alternative -Name $Name -PackageId $packageId
 }
