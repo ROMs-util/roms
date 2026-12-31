@@ -12,7 +12,8 @@ $global:ROMs_MASTER_LOG = "$global:ROMs_LOGS\roms.log"
 
 $global:ROMs_SOURCES    = "$global:ROMs_ROOT\sources.json"
 $global:ROMs_ALTS       = "$global:ROMs_ROOT\alternatives.json"
-$global:ROMs_OFFICIAL   = "https://raw.githubusercontent.com/ROMs-util/rms-atlas/main/index.json"
+# $global:ROMs_OFFICIAL removed here. Nothing read it, and it named rms-atlas/main/index.json,
+# the old single index. roms reads each channel's file (mainnet.json, testnet.json) from the source's base_url (lib/sync.ps1).
 
 # Channel Awareness Globals 
 $global:ROMs_CHANNEL         = "mainnet"
