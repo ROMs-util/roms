@@ -406,8 +406,9 @@ function Select-RomsAlternative {
         # Interactive Read-Host is exempt from Write-Log
         $choice = Read-Host "`nEnter selection (1-$($i-1) or 'a')"
         if ($choice -eq "a") { Select-RomsAlternative $CommandName "auto"; return }
-        if ([int]::TryParse($choice, [ref]0) -and $choice -ge 1 -and $choice -lt $i) {
-            $targetProvider = $entry.providers[$choice - 1]
+        $parsedChoice = 0
+        if ([int]::TryParse($choice, [ref]$parsedChoice) -and $parsedChoice -ge 1 -and $parsedChoice -lt $i) {
+            $targetProvider = $entry.providers[$parsedChoice - 1]
         }
     } else {
         $targetProvider = $entry.providers | Where-Object { $_.package -eq $Selection -or $_.package -like "$Selection-*" } | Select-Object -First 1

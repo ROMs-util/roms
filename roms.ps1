@@ -45,7 +45,13 @@ elseif ($global:ROMs_Args -contains "-vv") { $global:VerboseLevel = 2 }
 elseif ($global:ROMs_Args -contains "-v" -or ($global:ROMs_Args -contains "--verbose")) { $global:VerboseLevel = 1 }
 
 # Legacy flag compatibility
-$global:Verbose = ($global:VerboseLevel -gt 0)
+# $global:Verbose removed here. It was set but never read anywhere in roms,
+# rmspkg, or rms-builder -- all three repos carry this exact never-read
+# pattern independently. $global:VerboseLevel (set just above) is the real,
+# actively-used verbosity value -- use that instead. If an external hook
+# script outside this ecosystem reads this boolean instead of VerboseLevel,
+# deleting this will break it -- not possible to check from inside these
+# repos.
 
 # Raw Telemetry
 if ($global:ROMs_Args) { Write-Log "Raw Args: $($global:ROMs_Args -join ' ')" "RAW" }
@@ -112,7 +118,8 @@ if ($command -eq "install") {
     if ($global:ROMs_Args -contains "-vvv") { $global:VerboseLevel = 3 }
     elseif ($global:ROMs_Args -contains "-vv") { $global:VerboseLevel = 2 }
     elseif ($global:ROMs_Args -contains "-v" -or ($global:ROMs_Args -contains "--verbose")) { $global:VerboseLevel = 1 }
-    $global:Verbose = ($global:VerboseLevel -gt 0)
+    # (The never-read $global:Verbose assignment that followed here was removed too --
+    # see the comment near the top of this file.)
 
     if ($subArgs[0] -and (Test-Path $subArgs[0] -PathType Leaf)) {
         $subArgs[0] = (Resolve-Path $subArgs[0]).Path
