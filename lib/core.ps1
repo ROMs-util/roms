@@ -178,8 +178,10 @@ function Write-Log {
 
 # ---------------------------------------------
 # TRANSACTION SAFETY (The Lock System)
-# Prevents concurrent ROMs operations by writing the process ID to a lock file.
-# Implements re-entrant safety and process-exclusive cleanup.
+# Prevents concurrent ROMs operations with a .NET named mutex ('Global\ROMs_Transaction').
+# The lock file (roms.lock) is only a diagnostic marker holding the PID and start time; it does
+# not enforce anything. Implements re-entrant safety (a per-process reference count) and
+# process-exclusive cleanup.
 # ---------------------------------------------
 $script:RomsLockAcquired = $false
 
@@ -188,11 +190,12 @@ $script:RomsLockAcquired = $false
 # Acquires an exclusive lock for the current process.
 #
 # HOW IT WORKS:
-# 1. Checks if a lock file exists.
-# 2. If existing lock belongs to the current PID, allows re-entry (bypass).
-# 3. If lock belongs to another active process, aborts with 'System Busy'.
-# 4. If lock is stale (PID dead), auto-cleans and proceeds.
-# 5. Writes a new JSON lock file with current PID and timestamp.
+# 1. If this process already holds the lock (same PID, reference count above 0), adds one
+#    reference and returns (re-entry).
+# 2. Otherwise takes the named mutex, waiting up to 100 ms. If another process holds it,
+#    logs 'System Busy' and returns $false.
+# 3. Writes the JSON lock file (PID, start time, reference count) as a diagnostic marker only.
+#    The code never reads that file back and never checks it for a stale PID.
 # ---------------------------------------------
 function Enter-RomsTransaction {
     if (-not (Test-Path $global:ROMs_TEMP)) {
@@ -235,9 +238,10 @@ function Enter-RomsTransaction {
 # Releases the exclusive lock held by the current process.
 #
 # HOW IT WORKS:
-# 1. Verifies that the current script instance actually acquired the lock.
-# 2. Verifies that the lock file on disk still belongs to the current PID.
-# 3. Deletes the lock file to allow other operations to proceed.
+# 1. Does nothing unless this script instance actually acquired the lock.
+# 2. If it holds more than one reference (re-entry), drops one reference and returns.
+# 3. On the last reference: releases and disposes the mutex, then deletes the lock file marker.
+#    There is no PID check on the lock file; the mutex is what keeps other processes out.
 # ---------------------------------------------
 function Exit-RomsTransaction {
     if ($script:RomsLockAcquired) {
