@@ -587,8 +587,8 @@ function Invoke-RomsUninstall {
         }
     }
 
-    # 2. Resolve Engine Path
-    $enginePath = $global:ROMs_ENGINE_ENTRY
+    # 2. Engine path: Invoke-EngineCommand resolves it itself ($global:ResolvedEnginePath).
+    #    The never-read $enginePath assignment that was here was removed.
 
     # 3. Dynamic Flag Handshake (Honor User Intent)
     Write-Log "Calling engine (rmspkg) to uninstall: $Name" "INFO"
