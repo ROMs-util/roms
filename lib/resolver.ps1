@@ -80,17 +80,27 @@ function Get-RomsDependencyList {
         }
 
         # 5. Skip if already collected for this run
-        $alreadyCollected = $false
+        # 5. Skip if already collected for this run -- but only if the version
+        # already chosen actually satisfies THIS constraint too. Two packages
+        # can depend on the same name with incompatible constraints (e.g.
+        # lib:^1.0.0 and lib:^2.0.0); silently keeping whichever was resolved
+        # first would install one of them against a version it never agreed to.
+        $existingItem = $null
         foreach ($item in $CollectedList) {
             # Type guard ensures safe string evaluation if non-string enters the collection
             if ($item -is [string] -and ($item -eq $depName -or $item.StartsWith("${depName}:"))) {
-                $alreadyCollected = $true
+                $existingItem = $item
                 break
             }
         }
-        if ($alreadyCollected) { 
-            Write-Log "Dependency '$depName' already in collection. Skipping." "TRACE"
-            continue 
+        if ($existingItem) {
+            $existingVersion = ($existingItem -split ':', 2)[1]
+            if ($existingVersion -and (Test-RomsVersionMatch -CurrentVersion $existingVersion -Constraint $constraint)) {
+                Write-Log "Dependency '$depName' already in collection at v$existingVersion, satisfies '$constraint'. Skipping." "TRACE"
+                continue
+            }
+            Write-Log "Dependency conflict: '$depName' needed at '$constraint' but v$existingVersion was already chosen for another package in this install." "ERROR"
+            throw [System.Security.SecurityException]::new($global:ROMS_REASON_DEPENDENCY_CONFLICT)
         }
 
         # 6. Find best satisfying version in registry
