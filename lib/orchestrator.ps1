@@ -486,7 +486,14 @@ function Get-RomsRegistryPackage {
             continue
         }
 
-        $data = Get-Content $f.FullName -Raw | ConvertFrom-Json
+        # Guard against a corrupted cache file (same pattern discovery.ps1 already
+        # uses for 'roms search') -- one bad file must not crash every install.
+        try {
+            $data = Get-Content $f.FullName -Raw | ConvertFrom-Json
+        } catch {
+            Write-Log "Failed to read cache file: $($f.Name)" "WARN"
+            continue
+        }
         if (!$data) { continue }
 
         # Support Trinity v1.1.0 (nested packages) or legacy flat array
