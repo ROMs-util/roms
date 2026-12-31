@@ -37,6 +37,16 @@ $global:ROMS_REASON_RESOLUTION_FAILED    = "resolution_failed"     # a package o
 $global:ROMS_REASON_UNTRUSTED_INDEX      = "untrusted_index"       # a downloaded registry file failed signature verification
 $global:ROMS_REASON_UNTRUSTED_PACKAGE    = "untrusted_package"     # a downloaded package failed signature verification
 
+# The maintainer's root PUBLIC key (lib\trusted_key.xml, committed next to this file).
+# Test-RomsIndexSignature checks every downloaded registry file against it. If the file is
+# missing this stays $null: every sync then fails closed with a clear ERROR, instead of every
+# roms command crashing while core.ps1 loads.
+$global:ROMS_TRUSTED_PUBKEY = if (Test-Path (Join-Path $PSScriptRoot "trusted_key.xml")) {
+    Get-Content (Join-Path $PSScriptRoot "trusted_key.xml") -Raw
+} else {
+    $null
+}
+
 # Architecture Detection. RuntimeInformation.OSArchitecture works correctly on
 # PowerShell 5.1 too (a .NET Framework 4.7.1+ API, not version-gated) and
 # always returns a consistent "X64"/"X86"/"Arm64" form -- discovery.ps1 already

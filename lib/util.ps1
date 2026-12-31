@@ -26,6 +26,44 @@ function Get-RomsFileHash {
 }
 
 # ---------------------------------------------
+# INDEX SIGNATURE CHECK
+# Checks that a registry file was signed by the maintainer's root key.
+# HOW IT WORKS:
+# 1. The trusted public key comes from lib\trusted_key.xml (loaded into $global:ROMS_TRUSTED_PUBKEY by core.ps1).
+# 2. The signature is read from -SignatureFile (base64, one line).
+# 3. RSA + SHA-256 is verified over the exact bytes of -FilePath.
+# Returns $true only when the signature is valid. Every other case (no key, no signature file,
+# unreadable signature, wrong signature) logs an ERROR and returns $false.
+# Example: Test-RomsIndexSignature -FilePath .\mainnet.json -SignatureFile .\mainnet.json.sig
+# ---------------------------------------------
+function Test-RomsIndexSignature {
+    param([string]$FilePath, [string]$SignatureFile)
+
+    if (-not $global:ROMS_TRUSTED_PUBKEY) {
+        Write-Log "The trusted public key (lib\trusted_key.xml) is missing, so $FilePath cannot be verified." "ERROR"
+        return $false
+    }
+    if (-not (Test-Path -LiteralPath $SignatureFile)) {
+        Write-Log "No signature file for $FilePath." "ERROR"
+        return $false
+    }
+
+    $rsa = $null
+    try {
+        $rsa = [System.Security.Cryptography.RSACryptoServiceProvider]::new()
+        $rsa.FromXmlString($global:ROMS_TRUSTED_PUBKEY)
+        $sig = [Convert]::FromBase64String((Get-Content -LiteralPath $SignatureFile -Raw).Trim())
+        $full = (Resolve-Path -LiteralPath $FilePath).ProviderPath
+        return $rsa.VerifyData([System.IO.File]::ReadAllBytes($full), "SHA256", $sig)
+    } catch {
+        Write-Log "Signature check could not be completed for ${FilePath}: $($_.Exception.Message)" "ERROR"
+        return $false
+    } finally {
+        if ($rsa) { $rsa.Dispose() }
+    }
+}
+
+# ---------------------------------------------
 # PATH CONTAINMENT
 # Throws (sentinel "containment") when -Path is not inside -Root; otherwise returns the full path.
 # Example: Assert-RomsWithinRoot -Path (Join-Path $dest $entry.FullName) -Root $dest

@@ -103,13 +103,44 @@ function Update-Registry {
             Write-Log "Updating channel: $($s.name).$chanName ($targetUrl)..." "INFO"
 
             try {
+                # Download to a temp file first and check it BEFORE it replaces the real cache file:
+                # a broken or untrusted download must never overwrite a good, working cache.
+                $tempCacheFile = "$cacheFile.tmp"
                 if ($targetUrl.StartsWith("http")) {
                     Assert-RomsSecureUrl -Url $targetUrl
-                    Invoke-RestMethod -Uri $targetUrl -OutFile $cacheFile
+                    Invoke-RestMethod -Uri $targetUrl -OutFile $tempCacheFile
                 } else {
                     # Support local paths for testing
-                    Copy-Item -Path $targetUrl -Destination $cacheFile -Force
+                    Copy-Item -Path $targetUrl -Destination $tempCacheFile -Force
                 }
+
+                try {
+                    Get-Content $tempCacheFile -Raw | ConvertFrom-Json | Out-Null
+                } catch {
+                    Remove-Item $tempCacheFile -Force -ErrorAction SilentlyContinue
+                    throw "Downloaded registry data for '$($s.name).$chanName' is not valid JSON. Keeping previous cache."
+                }
+
+                # A registry file from the network must carry a valid signature from the maintainer's
+                # root key (lib\trusted_key.xml). The signature is a separate file next to the index
+                # ("<index url>.sig") and covers the exact bytes of the index. Local paths (testing) are not signed.
+                if ($targetUrl.StartsWith("http")) {
+                    $tempSigFile = "$cacheFile.sig.tmp"
+                    $sigOk = $false
+                    try {
+                        Invoke-RestMethod -Uri "$targetUrl.sig" -OutFile $tempSigFile
+                        $sigOk = Test-RomsIndexSignature -FilePath $tempCacheFile -SignatureFile $tempSigFile
+                    } catch {
+                        Write-Log "Could not check the signature of $targetUrl : $($_.Exception.Message)" "ERROR"
+                    }
+                    Remove-Item $tempSigFile -Force -ErrorAction SilentlyContinue
+                    if (-not $sigOk) {
+                        Remove-Item $tempCacheFile -Force -ErrorAction SilentlyContinue
+                        Write-Log "Signature check failed for $targetUrl -- refusing to trust $($s.name).$chanName. Keeping previous cache." "ERROR"
+                        throw [System.Security.SecurityException]::new($global:ROMS_REASON_UNTRUSTED_INDEX)
+                    }
+                }
+                Move-Item -Path $tempCacheFile -Destination $cacheFile -Force
 
                 if (Test-Path $cacheFile) {
                     Write-Log "Cached partitioned source: $($s.name).$chanName -> $cacheFile" "TRACE"
