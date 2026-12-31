@@ -377,6 +377,11 @@ function Select-RomsAlternative {
         return
     }
 
+    if ($CommandName -notmatch '^[a-zA-Z0-9_\-]+$') {
+        Write-Log "Invalid command name: '$CommandName'. Only alphanumeric characters, hyphens, and underscores are permitted." "ERROR"
+        return
+    }
+
     if ($null -eq $data.$CommandName) {
         Write-Log "Command '$CommandName' not managed." "ERROR"; return
     }
