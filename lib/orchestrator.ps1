@@ -525,6 +525,18 @@ function Get-RomsRegistryPackage {
                 $pkg | Add-Member -MemberType NoteProperty -Name "downloadUrl" -Value $data.repo.url_template -Force
             }
 
+            # Skip an entry whose version roms cannot read. For a bare name, "*" or "latest",
+            # the matcher returns true before it parses the version, so an unreadable one
+            # would become a candidate; the comparison then returns -2 for it, which is never
+            # "greater", so if it is the FIRST candidate nothing below can replace it. The
+            # empty check comes first because the SemVer parser has a Mandatory [string]
+            # parameter and would throw on "".
+            $versionText = "$($pkg.version)"
+            if ([string]::IsNullOrWhiteSpace($versionText) -or -not (Get-RomsSemVerParts -Version $versionText)) {
+                Write-Log "Skipping registry entry '$($pkg.name)' in '$($f.Name)': version '$versionText' is not SemVer 2.0 (for example 1.2.3, 1.2.3-beta.1, 1.2.3+build.5)." "WARN"
+                continue
+            }
+
             # Check if satisfies constraint
             if (Test-RomsVersionMatch -CurrentVersion $pkg.version -Constraint $Constraint) {
                 $candidates += $pkg
