@@ -134,12 +134,8 @@ function Invoke-RomsMultiInstall {
             Invoke-EngineCommand -Command "install" -Target $localPath `
                 -Yes:$global:AutoConfirm -ShowVerbose:($global:VerboseLevel -ge 1) -NoShim
 
-            # Track clean name for rollback (strip constraint suffix or derive from local path)
-            $cleanName = $pkgId.Split(':')[0]
-            if (Test-Path $pkgId) { $cleanName = [System.IO.Path]::GetFileNameWithoutExtension($pkgId) }
-            $successfullyInstalled += $cleanName
-
             # Process engine handshake for alternatives registration
+            $meta = $null
             if (Test-Path $handshakeFile) {
                 Write-Log "Processing engine handshake for alternatives..." "TRACE"
                 $rawHandshake = Get-Content $handshakeFile -Raw
@@ -147,14 +143,29 @@ function Invoke-RomsMultiInstall {
                     Write-Log "Handshake Data: $rawHandshake" "RAW"
                     $meta = $rawHandshake | ConvertFrom-Json
                     $packageId = if ($meta.packageId) { $meta.packageId } else { $meta.name }
+                    $packageName = if ($meta.name) { $meta.name } else { Get-RomsPackageNameFromId $packageId }
                     $priority  = if ($null -ne $meta.priority) { [int]$meta.priority } else { 100 }
                     Register-Alternative -CommandName $meta.commandName `
                         -PackageId $packageId `
+                        -PackageName $packageName `
                         -ExecutablePath $meta.primaryExecutable `
                         -Priority $priority
                     Remove-Item $handshakeFile -Force
                 }
             }
+
+            # Track the real package name for rollback. The handshake's "name"
+            # field is the engine's own manifest name (always correct). Only
+            # fall back to guessing from $pkgId if the handshake was somehow
+            # missing entirely.
+            if ($meta -and $meta.name) {
+                $cleanName = $meta.name
+            } else {
+                $cleanName = $pkgId.Split(':')[0]
+                if (Test-Path $pkgId) { $cleanName = [System.IO.Path]::GetFileNameWithoutExtension($pkgId) }
+                Write-Log "No handshake name available for '$pkgId'; using guessed name '$cleanName' for rollback tracking." "WARN"
+            }
+            $successfullyInstalled += $cleanName
         }
 
         # The last package's hash must not stay in the environment once the install loop
