@@ -234,3 +234,41 @@ function Get-RomsRawArguments {
         return $FallbackArgs
     }
 }
+
+# ---------------------------------------------
+# PACKAGE SIGNATURE CHECK
+# Checks a package against its author's public key. The key comes from the registry index,
+# which was already verified with the maintainer's root key, so it can be trusted.
+# HOW IT WORKS:
+# 1. Read the author key (RSA public key, XML form) and the base64 signature file.
+# 2. Verify RSA + SHA-256 over the exact bytes of the package.
+# Returns $true only when the signature is valid. Every other case (no key, no signature file,
+# unreadable signature, wrong signature) logs an ERROR and returns $false.
+# Example: Test-RomsPackageSignature -FilePath .\tool.rms -SignatureFile .\tool.rms.sig -AuthorPubKeyXml $pkg.authorPubKey
+# ---------------------------------------------
+function Test-RomsPackageSignature {
+    param([string]$FilePath, [string]$SignatureFile, [string]$AuthorPubKeyXml)
+
+    if (-not $AuthorPubKeyXml) {
+        Write-Log "The registry has no author key for this package, so its signature cannot be checked." "ERROR"
+        return $false
+    }
+    if (-not (Test-Path -LiteralPath $SignatureFile)) {
+        Write-Log "No signature file for $FilePath." "ERROR"
+        return $false
+    }
+
+    $rsa = $null
+    try {
+        $rsa = [System.Security.Cryptography.RSACryptoServiceProvider]::new()
+        $rsa.FromXmlString($AuthorPubKeyXml)
+        $sig = [Convert]::FromBase64String((Get-Content -LiteralPath $SignatureFile -Raw).Trim())
+        $full = (Resolve-Path -LiteralPath $FilePath).ProviderPath
+        return $rsa.VerifyData([System.IO.File]::ReadAllBytes($full), "SHA256", $sig)
+    } catch {
+        Write-Log "Signature check could not be completed for ${FilePath}: $($_.Exception.Message)" "ERROR"
+        return $false
+    } finally {
+        if ($rsa) { $rsa.Dispose() }
+    }
+}

@@ -463,6 +463,30 @@ function Stage-Package {
             Write-Log "No verifiable hash for $($pkg.name) (sha256: $($pkg.sha256)) - integrity NOT checked for this package." "WARN"
         }
     }
+
+    # The package must carry a valid signature from the author key listed in the registry
+    # index (the index itself was verified with the root key). Strict: no author key in the
+    # index, no "<package>.sig" next to the package, or a signature that does not match = refuse.
+    # (A local file given on the command line is not checked: the user chose that file themselves.)
+    $sigPath = "$stagedPath.sig"
+    $sigOk = $false
+    try {
+        if ($resolvedUrl.StartsWith("http")) {
+            Invoke-RestMethod -Uri "$resolvedUrl.sig" -OutFile $sigPath
+        } else {
+            Copy-Item -Path "$resolvedUrl.sig" -Destination $sigPath -Force -ErrorAction Stop
+        }
+        $sigOk = Test-RomsPackageSignature -FilePath $stagedPath -SignatureFile $sigPath -AuthorPubKeyXml $pkg.authorPubKey
+    } catch {
+        Write-Log "Could not get the signature for $($pkg.name): $($_.Exception.Message)" "ERROR"
+    }
+    Remove-Item $sigPath -Force -ErrorAction SilentlyContinue
+    if (-not $sigOk) {
+        Remove-Item $stagedPath -Force -ErrorAction SilentlyContinue
+        Write-Log "Author signature missing or invalid for '$name' -- refusing to install it." "ERROR"
+        throw [System.Security.SecurityException]::new($global:ROMS_REASON_UNTRUSTED_PACKAGE)
+    }
+    Write-Log "Verified author signature for $($pkg.name)" "SUCCESS"
     return $stagedPath
 }
 
