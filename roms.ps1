@@ -110,8 +110,7 @@ if ($command -eq "install") {
         }
     }
     # Update globals with reconstructed values
-    $flags = @($global:ROMs_Args | Where-Object { $_ -like "-*" })
-    $global:ROMs_Args = @($command) + $subArgs + $flags
+    $global:ROMs_Args = @($command) + $subArgs
 
     # RE-PARSE VERBOSITY: Ensure recovered flags are applied to the global state IMMEDIATELY
     $global:VerboseLevel = 0
@@ -123,7 +122,7 @@ if ($command -eq "install") {
 
     if ($subArgs[0] -and (Test-Path $subArgs[0] -PathType Leaf)) {
         $subArgs[0] = (Resolve-Path $subArgs[0]).Path
-        $global:ROMs_Args = @($command) + $subArgs + $flags
+        $global:ROMs_Args = @($command) + $subArgs
     }
     }
 
