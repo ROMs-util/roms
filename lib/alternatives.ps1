@@ -111,8 +111,11 @@ function Manage-Shim {
         return
     }
 
-    # Step 5 — Reject batch shell metacharacters.
-    if ($ExecutablePath -match '[&|<>`;]') {
+    # Step 5 - Reject batch shell metacharacters. '%' is included because cmd.exe
+    # performs %VAR%/%N variable expansion even inside double-quoted strings, so
+    # quoting the path (Step 6) does not neutralize a literal '%' the way it does
+    # for spaces - a path containing one must be rejected rather than escaped.
+    if ($ExecutablePath -match '[&|<>`;%]') {
         Write-Log "ERROR: Executable path contains invalid characters: $ExecutablePath" "ERROR"
         return
     }
@@ -120,7 +123,7 @@ function Manage-Shim {
     # Step 6 — Escape internal double-quotes by doubling.
     $safePath = $ExecutablePath -replace '"', '""'
     $batContent = if ($ExecutablePath.ToLower().EndsWith(".ps1")) {
-        "@echo off`r`npowershell -ExecutionPolicy Bypass -File `"$safePath`" %*"
+        "@echo off`r`npwsh -ExecutionPolicy Bypass -File `"$safePath`" %*"
     } else {
         "@echo off`r`n`"$safePath`" %*"
     }
@@ -134,6 +137,20 @@ function Manage-Shim {
     } catch {
         Write-Log "Failed to create shim: $shimPath" "ERROR"
     }
+}
+
+# ---------------------------------------------
+# PACKAGE NAME FROM PACKAGE ID (fallback only -- prefer passing the real name)
+# Splits "<name>-<version>[-prerelease][+build]" and returns <name>. The version needs at
+# least two dot-separated numeric parts (1.0, 1.0.0 and 1.0.0.0 all work).
+# Known limit: a prerelease that itself looks like a version ("pkg-1.0.0-1.2") is ambiguous
+# and returns "pkg-1.0.0". No regex can fix that -- which is why Register-Alternative takes
+# the real name as a parameter.
+# ---------------------------------------------
+function Get-RomsPackageNameFromId {
+    param([string]$PackageId)
+    if ($PackageId -match '^(.+)-(\d+(?:\.\d+)+)(?:[-+][0-9A-Za-z.+\-]+)?$') { return $Matches[1] }
+    return $PackageId
 }
 
 # ---------------------------------------------
@@ -154,15 +171,26 @@ function Register-Alternative {
         [Parameter(Mandatory=$true)][string]$CommandName,
         [Parameter(Mandatory=$true)][string]$PackageId,
         [Parameter(Mandatory=$true)][string]$ExecutablePath,
-        [int]$Priority = 100
+        [int]$Priority = 100,
+        # Optional on purpose. A caller that already knows the real package name (the
+        # orchestrator, once updated) passes it and nothing is guessed. A caller that
+        # doesn't (e.g. tests/Test-Alternatives.ps1:174) keeps working: the name is then
+        # derived from PackageId by Get-RomsPackageNameFromId.
+        [string]$PackageName
     )
 
     if ($CommandName -notmatch '^[a-zA-Z0-9_\-]+$') {
         Write-Log "Invalid command name: '$CommandName'. Only alphanumeric characters, hyphens, and underscores are permitted." "ERROR"
-        return
+        throw [System.Security.SecurityException]::new($global:ROMS_REASON_INVALID_COMMAND_NAME)
     }
 
     Write-Log "Registering alternative for '$CommandName' from package '$PackageId'..." "INFO"
+
+    # Resolve the package name once, here: the explicit -PackageName when the caller gave
+    # one, otherwise derived from PackageId. The de-duplication below and the metadata
+    # update at the bottom of this function both use it. PowerShell variable names are
+    # case-insensitive, so the older $packageName further down is this same variable.
+    if (-not $PackageName) { $PackageName = Get-RomsPackageNameFromId $PackageId }
     
     # Robustness: Force absolute path resolution for the provider target
     if ($ExecutablePath -and -not [System.IO.Path]::IsPathRooted($ExecutablePath)) {
@@ -185,9 +213,19 @@ function Register-Alternative {
     $entry = $data.$CommandName
     
     # 2. Update or Add provider (Robust logic with PSCustomObject)
-    $otherProviders = if ($entry.providers) { $entry.providers | Where-Object { $_.package -ne $PackageId } } else { @() }
+    # Dedupe by PACKAGE NAME, not the full versioned PackageId -- otherwise upgrading the same package
+    # (tool-1.0.0 -> tool-2.0.0) adds a second provider instead of replacing the first, and the stale
+    # version is never cleaned up. $PackageName was resolved at the top of this function. Entries
+    # written before this change have no stored "name", so a name is derived for those.
+    $otherProviders = if ($entry.providers) {
+        $entry.providers | Where-Object {
+            $existingName = if ($_.name) { $_.name } else { Get-RomsPackageNameFromId $_.package }
+            $existingName -ne $PackageName
+        }
+    } else { @() }
     $entry.providers = @($otherProviders) + @([PSCustomObject]@{
         package = $PackageId;
+        name = $PackageName;
         priority = $Priority;
         path = $ExecutablePath
     })
@@ -196,19 +234,29 @@ function Register-Alternative {
     if ($entry.mode -eq "auto") {
         # : Only pivot if strictly better or first provider
         $currentProvider = if ($entry.selected) { $entry.providers | Where-Object { $_.package -eq $entry.selected } | Select-Object -First 1 } else { $null }
-        
+
         if (-not $currentProvider -or $Priority -gt $currentProvider.priority) {
             Write-Log "Promoting '$PackageId' as active provider for '$CommandName' (Priority: $Priority)." "INFO"
             $entry.selected = $PackageId
             Manage-Shim -CommandName $CommandName -ExecutablePath $ExecutablePath
         }
+    } elseif ($entry.mode -eq "manual" -and $entry.selected -and -not ($entry.providers | Where-Object { $_.package -eq $entry.selected })) {
+        # $entry.selected no longer matches anything in $entry.providers. At this point in the
+        # function the only way that can happen is the dedup-by-name step above just removed the
+        # stale OLD version of THIS SAME package -- so what was just re-registered under $PackageId
+        # IS the new version of whatever the user manually pinned. Carry the pin forward to it,
+        # keeping mode "manual" (so a future, unrelated competing package still will NOT
+        # auto-promote over this one) instead of silently dropping to "auto".
+        Write-Log "Manually-selected version of '$CommandName' was replaced by this upgrade. Carrying the pin to '$PackageId'." "INFO"
+        $entry.selected = $PackageId
+        Manage-Shim -CommandName $CommandName -ExecutablePath $ExecutablePath
     }
 
     Set-AlternativesData -Data $data
 
     # --- Update Metadata Registry (Artifact Tracking) ---
-    # Derive package name from PackageId (name-version)
-    $packageName = if ($PackageId -match '(.+)-[0-9.]+$') { $Matches[1] } else { $PackageId }
+    # The package name was resolved near the top of this function (explicit -PackageName, else
+    # Get-RomsPackageNameFromId). $packageName below is that same variable (names are case-insensitive).
     $metaFile = Join-Path $global:ROMs_METADATA "$packageName.json"
     if (Test-Path $metaFile) {
         try {
@@ -329,6 +377,11 @@ function Select-RomsAlternative {
         return
     }
 
+    if ($CommandName -notmatch '^[a-zA-Z0-9_\-]+$') {
+        Write-Log "Invalid command name: '$CommandName'. Only alphanumeric characters, hyphens, and underscores are permitted." "ERROR"
+        return
+    }
+
     if ($null -eq $data.$CommandName) {
         Write-Log "Command '$CommandName' not managed." "ERROR"; return
     }
@@ -358,8 +411,9 @@ function Select-RomsAlternative {
         # Interactive Read-Host is exempt from Write-Log
         $choice = Read-Host "`nEnter selection (1-$($i-1) or 'a')"
         if ($choice -eq "a") { Select-RomsAlternative $CommandName "auto"; return }
-        if ([int]::TryParse($choice, [ref]0) -and $choice -ge 1 -and $choice -lt $i) {
-            $targetProvider = $entry.providers[$choice - 1]
+        $parsedChoice = 0
+        if ([int]::TryParse($choice, [ref]$parsedChoice) -and $parsedChoice -ge 1 -and $parsedChoice -lt $i) {
+            $targetProvider = $entry.providers[$parsedChoice - 1]
         }
     } else {
         $targetProvider = $entry.providers | Where-Object { $_.package -eq $Selection -or $_.package -like "$Selection-*" } | Select-Object -First 1

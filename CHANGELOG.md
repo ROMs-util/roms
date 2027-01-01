@@ -5,6 +5,35 @@ All notable changes to the `roms` package manager will be documented in this fil
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+### Security
+- **Verify the publisher signature on downloaded registry files**: `lib/sync.ps1`, `lib/util.ps1`, `lib/core.ps1` - a downloaded index lands in a temp file, is validated as JSON, and must carry a signature from the maintainer's root key before it replaces the cached copy; a failed check keeps the previous cache. The trusted public key loads from `lib\trusted_key.xml` at startup; without it every sync fails closed.
+- **Verify the author signature on downloaded packages**: `lib/orchestrator.ps1`, `lib/util.ps1` - staging fetches `<download url>.sig` and verifies it against the author key carried in the signed index. Strict: no key, no signature, or a mismatch refuses the package and deletes the staged file. Local files given on the command line are not signature-checked.
+- **Engine self-heal integrity and containment**: `lib/bootstrap.ps1`, `lib/util.ps1` - the registry download path verifies the engine artifact's SHA256, and every zip entry name is contained to the engine directory before extraction.
+- **Reject percent signs in executable paths**: `lib/alternatives.ps1` - cmd.exe expands `%VAR%` even inside quotes; a percent path is now rejected like the other shell metacharacters.
+
+### Fixed
+- **Wrap the whole command run in try/catch with clean exits**: `roms.ps1` - engine initialization and the transaction lock ran outside the only try block; install/uninstall never entered the transaction gate. A busy lock now exits 3, other failures exit 1 with the reason logged.
+- **Gate ghost-file cleanup on name shape and a prompt**: `roms.ps1` - the 20-second "most recently touched" file is deleted only if it looks like a version text and only after a y/n prompt.
+- **Resolve package names from the handshake, not a fragile regex**: `lib/alternatives.ps1`, `lib/orchestrator.ps1` - pre-release versions no longer write metadata to the wrong file; upgrades dedupe providers by package name and carry a manual pin forward.
+- **Pass the verified package hash to the engine**: `lib/orchestrator.ps1` - the hash travels through the process environment, so installed packages record their verified sha256 in metadata.
+- **Rollback names come from the engine handshake**: `lib/orchestrator.ps1` - locally installed `.rms` files no longer guess the package name from the filename.
+- **Rollback is honest and unattended**: `lib/orchestrator.ps1` - the summary distinguishes restored from incomplete, and rollback uninstalls run without a prompt.
+- **Incompatible shared dependencies fail the install**: `lib/resolver.ps1` - two packages requiring conflicting ranges of one dependency no longer resolve silently.
+- **A corrupted registry cache file no longer crashes installs**: `lib/orchestrator.ps1` - the read is guarded the same way search already was.
+- **One architecture value everywhere**: `lib/core.ps1`, `lib/discovery.ps1` - x64-tagged packages install on the default shell again (the old 5.1 branch returned AMD64 and filtered them out).
+- **A bad commandName fails the install**: `lib/alternatives.ps1` - invalid names throw and roll back instead of installing with no working command; the suite asserts the throw.
+- **Resolution failures log their reason and exit cleanly**: `lib/resolver.ps1`, `lib/orchestrator.ps1` - six raw throws became logged sentinel exits.
+- **A declined uninstall keeps its registration**: `lib/executor.ps1`, `lib/orchestrator.ps1` - the engine's exit code 2 is returned as a cancellation; the shim and alternatives entry stay.
+- **An unreadable registry version can no longer win by position**: `lib/orchestrator.ps1` - entries whose version is not SemVer 2.0 are skipped with a warning instead of being resolvable when listed first.
+- **Start pwsh 7 everywhere**: `roms.bat`, `roms.ps1`, `lib/executor.ps1`, `lib/core.ps1`, `lib/alternatives.ps1`, test harnesses - no launch site uses Windows PowerShell 5.1 anymore; `#Requires -Version 7.0` refuses 5.1 up front.
+- **Staging purge and integrity failures exit cleanly**: `lib/orchestrator.ps1` - locked staging files and hash/size mismatches report through the sentinel pattern instead of raw crashes.
+- **Channel names validated at read and at the cache path**: `lib/source.ps1`, `lib/sync.ps1` - corrupted or hand-edited `sources.json` values warn or refuse instead of passing through silently.
+- **Dead code and stale comments removed**: dead duplicate install orchestrator, never-read verbosity boolean and constants, misleading lock-file and bundler comments, duplicated flag reconstruction.
+
+### Added
+- `tests/Test-RegistryResolution.ps1`: resolution-ordering suite (11 checks) covering the unreadable-version guard; `tests/Test-Alternatives.ps1` gains an assertion that invalid command names throw.
+
 ## [v0.10.1-rc.1] - 2026-12-29
 ### Fixed
 - **Write .bat shims without UTF-8 BOM**: `lib/alternatives.ps1` — the v0.10.1-beta.3 change to UTF-8-with-BOM encoding broke every generated shim: cmd.exe cannot parse a `.bat` file that begins with a BOM, so the first line failed as `'@echo' is not recognized`. Shims are now written UTF-8 without BOM (`[System.Text.UTF8Encoding]::new($false)`), which preserves non-ASCII characters in paths (the original beta.3 goal) while remaining parseable by cmd.exe.

@@ -1,5 +1,6 @@
 # roms.ps1 - The ROMs-util Package Manager (Router)
 # Usage: roms <command> [args]
+#Requires -Version 7.0
 
 # ---------------------------------------------
 # BOOTSTRAP LIBRARY 
@@ -44,7 +45,13 @@ elseif ($global:ROMs_Args -contains "-vv") { $global:VerboseLevel = 2 }
 elseif ($global:ROMs_Args -contains "-v" -or ($global:ROMs_Args -contains "--verbose")) { $global:VerboseLevel = 1 }
 
 # Legacy flag compatibility
-$global:Verbose = ($global:VerboseLevel -gt 0)
+# $global:Verbose removed here. It was set but never read anywhere in roms,
+# rmspkg, or rms-builder -- all three repos carry this exact never-read
+# pattern independently. $global:VerboseLevel (set just above) is the real,
+# actively-used verbosity value -- use that instead. If an external hook
+# script outside this ecosystem reads this boolean instead of VerboseLevel,
+# deleting this will break it -- not possible to check from inside these
+# repos.
 
 # Raw Telemetry
 if ($global:ROMs_Args) { Write-Log "Raw Args: $($global:ROMs_Args -join ' ')" "RAW" }
@@ -62,7 +69,10 @@ if ($command -eq "install") {
             $pkgName = if ($subArgs[$i].Contains(":")) { $subArgs[$i].Split(":")[0] } else { $subArgs[$i] }
             
             $potentialFile = Get-ChildItem -File | 
-                Where-Object { $_.LastWriteTime -gt (Get-Date).AddSeconds(-20) } | 
+                                Where-Object {
+                    $_.LastWriteTime -gt (Get-Date).AddSeconds(-20) -and
+                    ($_.Name -split " ")[0] -match '^=?\d+(\.\d+)+(-[0-9A-Za-z][0-9A-Za-z.-]*)?(\+[0-9A-Za-z][0-9A-Za-z.-]*)?$|^=?\d+$'
+                } | 
                 Sort-Object LastWriteTime -Descending | Select-Object -First 1
 
             if ($null -ne $potentialFile) {
@@ -77,28 +87,42 @@ if ($command -eq "install") {
                 $global:Roms_MirrorLogs = $true
                 Write-Log "Redirection Detected. Mirroring logs to terminal for $pkgName..." "SUCCESS"
 
-                # SCHEDULE AGGRESSIVE CLEANUP: Wait for current PID and its children to exit.
-                $cleanupPath = $potentialFile.FullName
-                $safePath = $cleanupPath -replace "'", "''"
-                $cleanupScript = "while (Get-Process -Id $PID -ErrorAction SilentlyContinue) { Start-Sleep -Milliseconds 500 }; if (Test-Path '$safePath') { Remove-Item '$safePath' -Force }"
-                Start-Process powershell -WindowStyle Hidden -ArgumentList "-ExecutionPolicy Bypass", "-Command", $cleanupScript
+                # 3. Ask before scheduling the deletion. The name check above is strong but not proof,
+                # and a deleted file cannot be recovered. Mirroring is already on here, so Write-Log reaches
+                # the terminal even though stdout is redirected into the very file we are asking about.
+                $deleteOk = [bool]$global:AutoConfirm
+                if (-not $deleteOk) {
+                    Write-Log "Found '$($potentialFile.Name)' ($($potentialFile.Length) bytes) - it looks like the file CMD created for your '>' redirect. Delete it when this command finishes? Type y and press Enter to delete; anything else keeps it." "WARN"
+                    $resp = [Console]::In.ReadLine()
+                    $deleteOk = ($resp -and $resp.Trim().ToLower() -eq "y")
+                }
+
+                if ($deleteOk) {
+                    # SCHEDULE AGGRESSIVE CLEANUP: Wait for current PID and its children to exit.
+                    $cleanupPath = $potentialFile.FullName
+                    $safePath = $cleanupPath -replace "'", "''"
+                    $cleanupScript = "while (Get-Process -Id $PID -ErrorAction SilentlyContinue) { Start-Sleep -Milliseconds 500 }; if (Test-Path '$safePath') { Remove-Item '$safePath' -Force }"
+                    Start-Process pwsh -WindowStyle Hidden -ArgumentList "-ExecutionPolicy Bypass", "-Command", $cleanupScript
+                } else {
+                    Write-Log "Leaving '$($potentialFile.Name)' in place." "INFO"
+                }
             }
         }
     }
     # Update globals with reconstructed values
-    $flags = @($global:ROMs_Args | Where-Object { $_ -like "-*" })
-    $global:ROMs_Args = @($command) + $subArgs + $flags
+    $global:ROMs_Args = @($command) + $subArgs
 
     # RE-PARSE VERBOSITY: Ensure recovered flags are applied to the global state IMMEDIATELY
     $global:VerboseLevel = 0
     if ($global:ROMs_Args -contains "-vvv") { $global:VerboseLevel = 3 }
     elseif ($global:ROMs_Args -contains "-vv") { $global:VerboseLevel = 2 }
     elseif ($global:ROMs_Args -contains "-v" -or ($global:ROMs_Args -contains "--verbose")) { $global:VerboseLevel = 1 }
-    $global:Verbose = ($global:VerboseLevel -gt 0)
+    # (The never-read $global:Verbose assignment that followed here was removed too --
+    # see the comment near the top of this file.)
 
     if ($subArgs[0] -and (Test-Path $subArgs[0] -PathType Leaf)) {
         $subArgs[0] = (Resolve-Path $subArgs[0]).Path
-        $global:ROMs_Args = @($command) + $subArgs + $flags
+        $global:ROMs_Args = @($command) + $subArgs
     }
     }
 
@@ -107,32 +131,42 @@ if ($command -eq "install") {
     # ---------------------------------------------
 if (-not $command -or $command -eq "help") { Show-Help; exit 0 }
 
-# ---------------------------------------------
-# ENGINE INITIALIZATION
-# ---------------------------------------------
-if (-not (Test-RomsEngineIntegrity)) {
-    Initialize-RomsEngine
-    if (-not (Test-RomsEngineIntegrity)) {
-        Write-Error "[FATAL] Standalone Engine could not be initialized or is corrupted."
-        exit 1
-    }
-}
-$global:ResolvedEnginePath = Get-RomsEnginePath
-
-# Start Transaction for modifying commands
-if ($command -in @("select", "source", "install", "uninstall", "update")) {
-    $needsWrite = $false
-    if ($command -eq "source" -and $subArgs[0] -in @("on", "off")) { $needsWrite = $true }
-    elseif ($command -in @("select")) { $needsWrite = $true }
-
-#    if ($needsWrite -or $command -in @("install", "uninstall")) {
-    if ($needsWrite) {
-        Confirm-RomsElevation | Out-Null
-        Enter-RomsTransaction
-    }
-}
-
 try {
+    # ---------------------------------------------
+    # ENGINE INITIALIZATION
+    # ---------------------------------------------
+    if (-not (Test-RomsEngineIntegrity)) {
+        Initialize-RomsEngine
+        if (-not (Test-RomsEngineIntegrity)) {
+            Write-Error "[FATAL] Standalone Engine could not be initialized or is corrupted."
+            exit 1
+        }
+    }
+    $global:ResolvedEnginePath = Get-RomsEnginePath
+
+    # Start Transaction for modifying commands. select/source on|off alone need
+    # elevation (system-wide config); install/uninstall/update only need the lock
+    # (own-user state), taken WITHOUT elevation so installs stay UAC-free.
+    # Enter-RomsTransaction's return value is checked here -- a failed/busy
+    # acquisition throws the "busy" sentinel the catch below handles, instead of
+    # silently continuing as if the lock had been taken.
+    if ($command -in @("select", "source", "install", "uninstall", "update")) {
+        $needsWrite = $false
+        if ($command -eq "source" -and $subArgs[0] -in @("on", "off")) { $needsWrite = $true }
+        elseif ($command -in @("select")) { $needsWrite = $true }
+
+        if ($needsWrite) {
+            Confirm-RomsElevation | Out-Null
+        }
+
+        if ($needsWrite -or $command -in @("install", "uninstall", "update")) {
+            if (-not (Enter-RomsTransaction)) {
+                Write-Log "Another ROMs operation is already running. Try again once it finishes." "ERROR"
+                throw [System.Security.SecurityException]::new($global:ROMS_REASON_BUSY)
+            }
+        }
+    }
+
     switch ($command) {
         "list"      { List-Packages }
         "update"    { Update-Registry }
@@ -157,6 +191,15 @@ try {
             Write-Log "Unknown command: $command" "ERROR"
             Show-Help 
         }
+    }
+} catch {
+    if ($_.Exception -is [System.Security.SecurityException] -and $_.Exception.Message -eq $global:ROMS_REASON_BUSY) {
+        exit 3
+    } elseif ($_.Exception -is [System.Security.SecurityException]) {
+        exit 1
+    } else {
+        Write-Log "$($_.Exception.Message)" "ERROR"
+        exit 1
     }
 } finally {
     Exit-RomsTransaction

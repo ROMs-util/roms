@@ -118,6 +118,16 @@ function Initialize-RomsEngine {
             Assert-RomsSecureUrl -Url $url
             Invoke-RestMethod -Uri $url -OutFile $stagedEngine
             if (Test-Path $stagedEngine) {
+                if ($pkg.sha256 -and $pkg.sha256 -ne "UNAVAILABLE" -and $pkg.sha256 -ne "SKIP") {
+                    $actualHash = Get-RomsFileHash -FilePath $stagedEngine
+                    if ($actualHash -ne $pkg.sha256.ToUpper()) {
+                        Remove-Item $stagedEngine -Force
+                        Write-Log "Integrity check failed for the engine. Hash mismatch (Expected: $($pkg.sha256.ToUpper()), Actual: $actualHash)." "ERROR"
+                        throw [System.Security.SecurityException]::new($global:ROMS_REASON_CONTAINMENT)
+                    }
+                } else {
+                    Write-Log "Registry entry for rmspkg has no usable sha256 (missing, UNAVAILABLE or SKIP) - cannot verify integrity of the downloaded engine." "WARN"
+                }
                 Write-Log "Standalone Engine artifact staged: $(Split-Path $stagedEngine -Leaf)" "TRACE"
                 Write-Log "[SUCCESS] Standalone Engine sourced from official cloud registry." "SUCCESS"
                 $success = $true
@@ -172,7 +182,7 @@ function Initialize-RomsEngine {
         $zip = [System.IO.Compression.ZipFile]::OpenRead($stagedEngine)
         
         foreach ($entry in $zip.Entries) {
-            $destPath = Join-Path $global:ROMs_ENGINE_DIR $entry.FullName
+            $destPath = Assert-RomsWithinRoot -Path (Join-Path $global:ROMs_ENGINE_DIR $entry.FullName) -Root $global:ROMs_ENGINE_DIR
             if ($entry.FullName.EndsWith("/")) {
                 if (-not (Test-Path $destPath)) { New-Item -ItemType Directory -Path $destPath -Force | Out-Null }
             } else {

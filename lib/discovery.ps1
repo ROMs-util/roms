@@ -20,7 +20,7 @@ function Search-Packages {
     $cacheFiles = Get-ChildItem -Path $global:ROMs_CACHE -Filter "*.index.json"
     $activeIDs = Get-RomsActiveChannelIdentifiers # Only scan active channels
     $allResults = @()
-    $sysArch = [System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString().ToLower()
+    $sysArch = $global:ROMs_ARCH.ToLower()
 
     foreach ($f in $cacheFiles) {
         try {

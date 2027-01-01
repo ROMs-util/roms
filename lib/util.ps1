@@ -26,6 +26,60 @@ function Get-RomsFileHash {
 }
 
 # ---------------------------------------------
+# INDEX SIGNATURE CHECK
+# Checks that a registry file was signed by the maintainer's root key.
+# HOW IT WORKS:
+# 1. The trusted public key comes from lib\trusted_key.xml (loaded into $global:ROMS_TRUSTED_PUBKEY by core.ps1).
+# 2. The signature is read from -SignatureFile (base64, one line).
+# 3. RSA + SHA-256 is verified over the exact bytes of -FilePath.
+# Returns $true only when the signature is valid. Every other case (no key, no signature file,
+# unreadable signature, wrong signature) logs an ERROR and returns $false.
+# Example: Test-RomsIndexSignature -FilePath .\mainnet.json -SignatureFile .\mainnet.json.sig
+# ---------------------------------------------
+function Test-RomsIndexSignature {
+    param([string]$FilePath, [string]$SignatureFile)
+
+    if (-not $global:ROMS_TRUSTED_PUBKEY) {
+        Write-Log "The trusted public key (lib\trusted_key.xml) is missing, so $FilePath cannot be verified." "ERROR"
+        return $false
+    }
+    if (-not (Test-Path -LiteralPath $SignatureFile)) {
+        Write-Log "No signature file for $FilePath." "ERROR"
+        return $false
+    }
+
+    $rsa = $null
+    try {
+        $rsa = [System.Security.Cryptography.RSACryptoServiceProvider]::new()
+        $rsa.FromXmlString($global:ROMS_TRUSTED_PUBKEY)
+        $sig = [Convert]::FromBase64String((Get-Content -LiteralPath $SignatureFile -Raw).Trim())
+        $full = (Resolve-Path -LiteralPath $FilePath).ProviderPath
+        return $rsa.VerifyData([System.IO.File]::ReadAllBytes($full), "SHA256", $sig)
+    } catch {
+        Write-Log "Signature check could not be completed for ${FilePath}: $($_.Exception.Message)" "ERROR"
+        return $false
+    } finally {
+        if ($rsa) { $rsa.Dispose() }
+    }
+}
+
+# ---------------------------------------------
+# PATH CONTAINMENT
+# Throws (sentinel "containment") when -Path is not inside -Root; otherwise returns the full path.
+# Example: Assert-RomsWithinRoot -Path (Join-Path $dest $entry.FullName) -Root $dest
+# ---------------------------------------------
+function Assert-RomsWithinRoot {
+    param([Parameter(Mandatory=$true)][string]$Path, [Parameter(Mandatory=$true)][string]$Root)
+    $fullPath = [System.IO.Path]::GetFullPath($Path)
+    $fullRoot = [System.IO.Path]::GetFullPath($Root).TrimEnd('\') + '\'
+    if (-not $fullPath.StartsWith($fullRoot, [System.StringComparison]::OrdinalIgnoreCase)) {
+        Write-Log "Blocked unsafe path outside root: $Path" "ERROR"
+        throw [System.Security.SecurityException]::new($global:ROMS_REASON_CONTAINMENT)
+    }
+    return $fullPath
+}
+
+# ---------------------------------------------
 # FILE IO ()
 # Writes text content to a file using native .NET (prevents encoding corruption).
 # Creates parent directory automatically if it doesn't exist.
@@ -178,5 +232,43 @@ function Get-RomsRawArguments {
         return ,$result
     } catch {
         return $FallbackArgs
+    }
+}
+
+# ---------------------------------------------
+# PACKAGE SIGNATURE CHECK
+# Checks a package against its author's public key. The key comes from the registry index,
+# which was already verified with the maintainer's root key, so it can be trusted.
+# HOW IT WORKS:
+# 1. Read the author key (RSA public key, XML form) and the base64 signature file.
+# 2. Verify RSA + SHA-256 over the exact bytes of the package.
+# Returns $true only when the signature is valid. Every other case (no key, no signature file,
+# unreadable signature, wrong signature) logs an ERROR and returns $false.
+# Example: Test-RomsPackageSignature -FilePath .\tool.rms -SignatureFile .\tool.rms.sig -AuthorPubKeyXml $pkg.authorPubKey
+# ---------------------------------------------
+function Test-RomsPackageSignature {
+    param([string]$FilePath, [string]$SignatureFile, [string]$AuthorPubKeyXml)
+
+    if (-not $AuthorPubKeyXml) {
+        Write-Log "The registry has no author key for this package, so its signature cannot be checked." "ERROR"
+        return $false
+    }
+    if (-not (Test-Path -LiteralPath $SignatureFile)) {
+        Write-Log "No signature file for $FilePath." "ERROR"
+        return $false
+    }
+
+    $rsa = $null
+    try {
+        $rsa = [System.Security.Cryptography.RSACryptoServiceProvider]::new()
+        $rsa.FromXmlString($AuthorPubKeyXml)
+        $sig = [Convert]::FromBase64String((Get-Content -LiteralPath $SignatureFile -Raw).Trim())
+        $full = (Resolve-Path -LiteralPath $FilePath).ProviderPath
+        return $rsa.VerifyData([System.IO.File]::ReadAllBytes($full), "SHA256", $sig)
+    } catch {
+        Write-Log "Signature check could not be completed for ${FilePath}: $($_.Exception.Message)" "ERROR"
+        return $false
+    } finally {
+        if ($rsa) { $rsa.Dispose() }
     }
 }

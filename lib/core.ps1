@@ -12,7 +12,8 @@ $global:ROMs_MASTER_LOG = "$global:ROMs_LOGS\roms.log"
 
 $global:ROMs_SOURCES    = "$global:ROMs_ROOT\sources.json"
 $global:ROMs_ALTS       = "$global:ROMs_ROOT\alternatives.json"
-$global:ROMs_OFFICIAL   = "https://raw.githubusercontent.com/ROMs-util/rms-atlas/main/index.json"
+# $global:ROMs_OFFICIAL removed here. Nothing read it, and it named rms-atlas/main/index.json,
+# the old single index. roms reads each channel's file (mainnet.json, testnet.json) from the source's base_url (lib/sync.ps1).
 
 # Channel Awareness Globals 
 $global:ROMs_CHANNEL         = "mainnet"
@@ -25,12 +26,35 @@ $global:ROMs_RECOVERY   = "https://api.github.com/repos/ROMs-util/rmspkg/release
 $global:ROMs_TEMP       = "$global:ROMs_ROOT\temp"
 $global:ROMs_LOCK       = "$global:ROMs_TEMP\roms.lock"
 
-#  Multi-Version Architecture Detection
-$global:ROMs_ARCH = if ($PSVersionTable.PSVersion.Major -ge 6) {
-    [System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString()
+# Sentinel reasons. The text a guard puts inside [System.Security.SecurityException].
+# Always use these names, never retype the string: a mistyped literal silently lands
+# in the wrong catch branch.
+$global:ROMS_REASON_BUSY                 = "busy"                  # a write command hit a lock held by another process (router exits 3)
+$global:ROMS_REASON_CONTAINMENT          = "containment"           # integrity or path-containment failure
+$global:ROMS_REASON_DEPENDENCY_CONFLICT  = "dependency_conflict"   # two packages need incompatible versions of one dependency
+$global:ROMS_REASON_INVALID_COMMAND_NAME = "invalid_command_name"  # a manifest command name fails the allowlist
+$global:ROMS_REASON_RESOLUTION_FAILED    = "resolution_failed"     # a package or version could not be resolved
+$global:ROMS_REASON_UNTRUSTED_INDEX      = "untrusted_index"       # a downloaded registry file failed signature verification
+$global:ROMS_REASON_UNTRUSTED_PACKAGE    = "untrusted_package"     # a downloaded package failed signature verification
+
+# The maintainer's root PUBLIC key (lib\trusted_key.xml, committed next to this file).
+# Test-RomsIndexSignature checks every downloaded registry file against it. If the file is
+# missing this stays $null: every sync then fails closed with a clear ERROR, instead of every
+# roms command crashing while core.ps1 loads.
+$global:ROMS_TRUSTED_PUBKEY = if (Test-Path (Join-Path $PSScriptRoot "trusted_key.xml")) {
+    Get-Content (Join-Path $PSScriptRoot "trusted_key.xml") -Raw
 } else {
-    $env:PROCESSOR_ARCHITECTURE
+    $null
 }
+
+# Architecture Detection. RuntimeInformation.OSArchitecture works correctly on
+# PowerShell 5.1 too (a .NET Framework 4.7.1+ API, not version-gated) and
+# always returns a consistent "X64"/"X86"/"Arm64" form -- discovery.ps1 already
+# proves this by using it unconditionally. The old PS5.1 branch used
+# $env:PROCESSOR_ARCHITECTURE instead, which returns "AMD64" on 64-bit
+# Windows and never matched a registry package tagged "architecture": "x64",
+# so installs silently filtered out every x64 package on the default shell.
+$global:ROMs_ARCH = [System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString()
 
 # Enforce TLS 1.2 and TLS 1.3 (with fallback for legacy environments)
 try {
@@ -165,8 +189,10 @@ function Write-Log {
 
 # ---------------------------------------------
 # TRANSACTION SAFETY (The Lock System)
-# Prevents concurrent ROMs operations by writing the process ID to a lock file.
-# Implements re-entrant safety and process-exclusive cleanup.
+# Prevents concurrent ROMs operations with a .NET named mutex ('Global\ROMs_Transaction').
+# The lock file (roms.lock) is only a diagnostic marker holding the PID and start time; it does
+# not enforce anything. Implements re-entrant safety (a per-process reference count) and
+# process-exclusive cleanup.
 # ---------------------------------------------
 $script:RomsLockAcquired = $false
 
@@ -175,11 +201,12 @@ $script:RomsLockAcquired = $false
 # Acquires an exclusive lock for the current process.
 #
 # HOW IT WORKS:
-# 1. Checks if a lock file exists.
-# 2. If existing lock belongs to the current PID, allows re-entry (bypass).
-# 3. If lock belongs to another active process, aborts with 'System Busy'.
-# 4. If lock is stale (PID dead), auto-cleans and proceeds.
-# 5. Writes a new JSON lock file with current PID and timestamp.
+# 1. If this process already holds the lock (same PID, reference count above 0), adds one
+#    reference and returns (re-entry).
+# 2. Otherwise takes the named mutex, waiting up to 100 ms. If another process holds it,
+#    logs 'System Busy' and returns $false.
+# 3. Writes the JSON lock file (PID, start time, reference count) as a diagnostic marker only.
+#    The code never reads that file back and never checks it for a stale PID.
 # ---------------------------------------------
 function Enter-RomsTransaction {
     if (-not (Test-Path $global:ROMs_TEMP)) {
@@ -222,9 +249,10 @@ function Enter-RomsTransaction {
 # Releases the exclusive lock held by the current process.
 #
 # HOW IT WORKS:
-# 1. Verifies that the current script instance actually acquired the lock.
-# 2. Verifies that the lock file on disk still belongs to the current PID.
-# 3. Deletes the lock file to allow other operations to proceed.
+# 1. Does nothing unless this script instance actually acquired the lock.
+# 2. If it holds more than one reference (re-entry), drops one reference and returns.
+# 3. On the last reference: releases and disposes the mutex, then deletes the lock file marker.
+#    There is no PID check on the lock file; the mutex is what keeps other processes out.
 # ---------------------------------------------
 function Exit-RomsTransaction {
     if ($script:RomsLockAcquired) {
@@ -270,7 +298,7 @@ function Confirm-RomsElevation {
             $encodedCmd = [Convert]::ToBase64String([System.Text.Encoding]::Unicode.GetBytes($relaunchCmd))
 
             $currentDir = (Get-Location).Path
-            Start-Process powershell -Verb RunAs -WorkingDirectory $currentDir -ArgumentList "-NoExit", "-ExecutionPolicy", "Bypass", "-EncodedCommand", $encodedCmd
+            Start-Process pwsh -Verb RunAs -WorkingDirectory $currentDir -ArgumentList "-NoExit", "-ExecutionPolicy", "Bypass", "-EncodedCommand", $encodedCmd
             exit 0 # Exit the non-elevated process
         } catch {
             Write-Log "Elevation failed or was cancelled by user: $($_.Exception.Message)" "ERROR"

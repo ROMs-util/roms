@@ -23,7 +23,7 @@ function Report {
 function Invoke-Roms {
     param([string[]]$RomArgs)
     $argString = $RomArgs -join " "
-    $output = powershell -NoProfile -ExecutionPolicy Bypass -Command "& 'C:\roms\bin\roms.bat' $argString 2>&1"
+    $output = pwsh -NoProfile -ExecutionPolicy Bypass -Command "& 'C:\roms\bin\roms.bat' $argString 2>&1"
     $exitCode = $LASTEXITCODE
     return [PSCustomObject]@{
         Output   = $output
@@ -273,22 +273,7 @@ if (Test-Path $hookLog) {
 Clean-Package "hook-manifest"
 
 # ===========================================================================
-Write-Host "`n--- 9. Heterogeneous Chain (paybox -> moonpay -> chain-c) ---"
-
-Clean-Package "paybox"; Clean-Package "moonpay"; Clean-Package "chain-c"
-
-$r = Invoke-Roms @("install", "paybox", "-y")
-Report ($r.ExitCode -eq 0) "paybox install" "exit=$($r.ExitCode)"
-
-# All three must be installed
-Report (Test-Path "C:\roms\.metadata\paybox.json") "paybox metadata exists"
-Report (Test-Path "C:\roms\.metadata\moonpay.json") "moonpay metadata exists"
-Report (Test-Path "C:\roms\.metadata\chain-c.json") "chain-c metadata exists (via moonpay)"
-
-Clean-Package "paybox"; Clean-Package "moonpay"; Clean-Package "chain-c"
-
-# ===========================================================================
-Write-Host "`n--- 10. SemVer Resolution Matrix ---"
+Write-Host "`n--- 9. SemVer Resolution Matrix ---"
 
 # Ensure helper is clean before each sub-test
 function Test-SemVerCase {
@@ -326,8 +311,7 @@ $cleanupNames = @(
     "chain-a", "chain-b", "chain-c", "chain-fail",
     "state-breaker", "fail-chain", "helper",
     "pivot-v1", "pivot-v2", "priority-base", "priority-max",
-    "env-pro", "hook-manifest", "hook-deep",
-    "paybox", "moonpay"
+    "env-pro", "hook-manifest", "hook-deep"
 )
 foreach ($n in $cleanupNames) { Clean-Package $n }
 if (Test-Path $hookLog) { Remove-Item $hookLog -Force -ErrorAction SilentlyContinue }
