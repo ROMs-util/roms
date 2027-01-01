@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+
+## [v0.10.1-rc.2] - 2027-01-02
 ### Security
 - **Verify the publisher signature on downloaded registry files**: `lib/sync.ps1`, `lib/util.ps1`, `lib/core.ps1` - a downloaded index lands in a temp file, is validated as JSON, and must carry a signature from the maintainer's root key before it replaces the cached copy; a failed check keeps the previous cache. The trusted public key loads from `lib\trusted_key.xml` at startup; without it every sync fails closed.
 - **Verify the author signature on downloaded packages**: `lib/orchestrator.ps1`, `lib/util.ps1` - staging fetches `<download url>.sig` and verifies it against the author key carried in the signed index. Strict: no key, no signature, or a mismatch refuses the package and deletes the staged file. Local files given on the command line are not signature-checked.

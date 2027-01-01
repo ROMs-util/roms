@@ -1,0 +1,16 @@
+.gitignore
+alternatives_system.md
+test_sources.json.\CLAUDE.md
+ROADMAP.md
+sources.json
+*.rms
+CLAUDE.md
+.github
+release/
+AGENT.md
+COMMIT.txt
+PLAN_MULTI_INSTALL.md
+SECURITY_AUDIT.md
+roms.psd1
+roms.psm1
+sources.json.example

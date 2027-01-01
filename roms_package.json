@@ -1,0 +1,30 @@
+{
+    "name": "roms",
+    "version": "0.10.1-rc.2",    "description": "The ROMs-util High-level Package Manager",
+    "author": "rrkroms",
+    "architecture": "all",
+    "commandName": "roms",
+    "executable": "roms.bat",
+    "files": [
+        "roms.bat",
+        "roms.ps1",
+        "roms_package.json",
+        "lib/alternatives.ps1",
+        "lib/bootstrap.ps1",
+        "lib/core.ps1",
+        "lib/discovery.ps1",
+        "lib/executor.ps1",
+        "lib/help.ps1",
+        "lib/orchestrator.ps1",
+        "lib/resolver.ps1",
+        "lib/semver.ps1",
+        "lib/source.ps1",
+        "lib/sync.ps1",
+        "lib/util.ps1"
+    ],
+    "dependencies": {
+        "packages": [
+            "rmspkg:^0.2.0-rc.2"
+        ]
+    }
+}
